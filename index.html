@@ -4,29 +4,30 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Aula F75, pieza por pieza</title>
-    <meta name="description" content="Un Aula F75 en 3D que se desarma mientras bajas: doce capas, switches LEOBOG Reaper, seis juegos de keycaps y su luz." />
+    <meta name="description" content="Un Aula F75 en 3D que se desarma mientras bajas: doce capas, switches LEOBOG Reaper y un estudio para cambiarle las keycaps, la luz y el sonido." />
     <meta name="theme-color" content="#03040a" />
     <meta property="og:title" content="Aula F75, pieza por pieza" />
-    <meta property="og:description" content="Desármalo con el scroll y cámbiale las keycaps." />
+    <meta property="og:description" content="Desármalo con el scroll y cámbiale las keycaps, la luz y el sonido." />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="https://kelvinhe04.github.io/aula-f75/poster.jpg" />
-    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
-    <script type="module" crossorigin src="./assets/index-CAur7Wjl.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-D9ceyOdo.css">
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <script type="module" crossorigin src="./assets/index-C9INtGWe.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DakY7GcA.css">
   </head>
   <body>
     <canvas id="stage" aria-hidden="true"></canvas>
     <div class="labels" id="labels" aria-hidden="true"></div>
+    <div class="rail" id="rail"><div class="ticks"></div><div class="thumb" role="scrollbar" aria-label="Recorrido de la página" aria-orientation="vertical" aria-controls="historia" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"></div></div>
 
     <header class="bar">
-      <a class="mark" href="#inicio" aria-label="Aula F75, inicio">F75</a>
+      <a class="mark glow" href="#inicio" aria-label="Aula F75, inicio">F75</a>
       <nav aria-label="Principal">
-        <button type="button" id="sound" aria-pressed="false">Sonido</button>
-        <a href="#keycaps">Cambiar keycaps</a>
+        <button type="button" class="glow" id="sound" aria-pressed="false"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Sonido</button>
+        <a class="glow" href="#keycaps">Personalizar</a>
       </nav>
     </header>
 
-    <main>
+    <main id="historia">
       <section class="ch" id="inicio" style="--len: 260">
         <div class="pin hero">
           <div class="copy" data-to="0.22">
@@ -87,15 +88,54 @@
       <section class="ch" id="keycaps" style="--len: 220">
         <div class="pin studio">
           <div class="copy studio-head" data-from="-0.08" data-to="0.56">
-            <h2>Cámbiale las&nbsp;keycaps</h2>
-            <p id="set-note"></p>
+            <h2>Hazlo tuyo</h2>
+            <p id="set-note" aria-live="polite"></p>
           </div>
           <div class="dock" id="dock" data-from="-0.08" data-to="0.56">
-            <fieldset class="sets"><legend class="sr">Keycaps</legend><div id="sets"></div></fieldset>
-            <div class="lights">
-              <fieldset><legend>Luz</legend><div id="palettes"></div></fieldset>
-              <fieldset><legend>Efecto</legend><div id="effects"></div></fieldset>
-              <label class="room"><input type="checkbox" id="room" role="switch" /><span>Luz del cuarto</span></label>
+            <div class="dock-top">
+              <div class="tabs" role="tablist" aria-label="Qué quieres cambiar">
+                <button type="button" class="glow" role="tab" id="tab-caps" aria-controls="pane-caps">Keycaps</button>
+                <button type="button" class="glow" role="tab" id="tab-light" aria-controls="pane-light">Luz</button>
+                <button type="button" class="glow" role="tab" id="tab-sound" aria-controls="pane-sound">Sonido</button>
+              </div>
+              <div class="acts">
+                <button type="button" class="glow" id="lucky">Sorpréndeme</button>
+                <button type="button" class="glow" id="share"><span class="w">Copiar </span>enlace</button>
+                <button type="button" class="glow" id="photo"><span class="w">Guardar </span>foto</button>
+                <label class="flag"><input type="checkbox" id="room" role="switch" /><span><span class="w">Luz del </span>cuarto</span></label>
+              </div>
+            </div>
+
+            <div class="pane" id="pane-caps" role="tabpanel" aria-labelledby="tab-caps">
+              <div class="groups drag" id="groups" role="group" aria-label="Familias de keycaps"></div>
+              <div class="strip" id="strip">
+                <button type="button" class="nudge" data-dir="-1" aria-label="Ver anteriores"></button>
+                <div class="sets drag" id="sets" role="radiogroup" aria-label="Juegos de keycaps"></div>
+                <button type="button" class="nudge" data-dir="1" aria-label="Ver más"></button>
+              </div>
+              <div class="editor" id="editor" hidden></div>
+            </div>
+
+            <div class="pane light" id="pane-light" role="tabpanel" aria-labelledby="tab-light" hidden>
+              <fieldset><legend>Colores</legend><div id="palettes"></div><div id="mix"></div></fieldset>
+              <fieldset><legend>Efecto</legend><div id="effects" class="drag"></div></fieldset>
+              <fieldset class="tune"><legend>Ajustes</legend>
+                <label class="slider"><span>Velocidad</span><input type="range" id="speed" min="0" max="3" step="0.05" /></label>
+                <label class="slider"><span>Brillo</span><input type="range" id="level" min="0" max="1.6" step="0.02" /></label>
+                <label class="flag"><input type="checkbox" id="reverse" role="switch" /><span>Al revés</span></label>
+                <label class="dye flat"><input type="color" id="barra" /><span>Barra de luz</span></label>
+                <span class="brush"><button type="button" class="chip" data-brush="led" aria-pressed="false">Pintar tecla por tecla</button><input type="color" id="ledBrush" value="#ff1f6a" aria-label="Color del pincel de luz" /></span>
+                <button type="button" class="chip" id="unpaint" hidden>Borrar lo pintado</button>
+              </fieldset>
+            </div>
+
+            <div class="pane sound" id="pane-sound" role="tabpanel" aria-labelledby="tab-sound" hidden>
+              <div class="voices drag" id="voices" role="radiogroup" aria-label="Sonido de los switches"></div>
+              <div class="mixer">
+                <label class="slider"><span>Volumen</span><input type="range" id="volume" min="0" max="1" step="0.01" /></label>
+                <label class="slider"><span>Tono</span><input type="range" id="pitch" min="0.7" max="1.4" step="0.01" /></label>
+                <p id="voice-note" aria-live="polite"></p>
+              </div>
             </div>
           </div>
         </div>
@@ -115,8 +155,8 @@
             <div><dt>Peso</dt><dd>1023&nbsp;g con cable y receptor</dd></div>
           </dl>
           <footer>
-            <p>Hecho por <a href="https://github.com/kelvinhe04">Kelvin He</a> a partir de su propio teclado: modelado en Blender, dibujado en vivo con Three.js. La letra de los títulos sale de las keycaps.</p>
-            <p>Proyecto personal, sin relación con AULA, EPOMAKER ni LEOBOG.</p>
+            <p>Hecho por <a href="https://github.com/kelvinhe04">Kelvin He</a> a partir de su propio teclado: modelado en Blender, dibujado en vivo con Three.js. La letra de los títulos sale de las keycaps y los sonidos están sintetizados.</p>
+            <p>Proyecto personal, sin relación con AULA, EPOMAKER ni LEOBOG. Los juegos de keycaps son recreaciones con colores aproximados; sus nombres y diseños son de GMK, Akko, Drop, Cerakey y sus autores.</p>
           </footer>
         </div>
       </section>
