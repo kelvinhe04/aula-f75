@@ -10,6 +10,7 @@ import { Stage } from './three/stage';
 import { REST, buildStory, type Shot } from './story';
 import { mountStudio } from './ui/studio';
 import { mountRail } from './ui/rail';
+import { mountCursor } from './ui/cursor';
 import { restore, type Setup } from './ui/setup';
 import { VOICES, heard, ready, setPitch, setSound, setVoice, setVolume, soundOn, thock } from './sound';
 
@@ -54,6 +55,7 @@ function paintText(t: number) {
   }
 }
 
+const cursor = mountCursor(calm);
 let demo = () => {};
 async function start() {
   measure(); paintText(storyTime(scrollY));
@@ -63,6 +65,7 @@ async function start() {
     set: (s) => { kb?.change(s); capsNote(s); },
     tweak: (s, legends) => { kb?.tweak(s, legends); capsNote(s); },
     light: () => kb?.relight(setup.light),
+    pointer: cursor.tint,
     room: (v) => { roomGoal = v ? 1 : 0; },
     voice: (listen) => { setVoice(setup.voice); setVolume(setup.volume); setPitch(setup.pitch); if (listen) demo(); },
     photo: () => { snap = true; },
@@ -118,7 +121,7 @@ async function start() {
   let drag: { id: number; x: number; y: number; key: number; moved: boolean } | null = null;
   const canvas = $('stage');
   canvas.addEventListener('pointerdown', (e) => {
-    const key = stage.pick(e.clientX, e.clientY); if (key >= 0) hit(key);
+    let key = stage.pick(e.clientX, e.clientY); if (key < 0 && e.pointerType === 'mouse') key = cursor.key; if (key >= 0) hit(key);
     if (shot.user > 0.5) studio.brush(key);
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, key, moved: false };
     if (e.pointerType === 'mouse') canvas.setPointerCapture(e.pointerId);
@@ -171,6 +174,8 @@ async function start() {
   await stage.compile();
   root.classList.add('ready');
 
+  const aim = { pick: (x: number, y: number) => stage.pick(x, y), corners: (i: number) => stage.corners(i), color: (i: number) => board.lights.css(i), turning: false, spin: false };
+
   function frame(ms: number) {
     lenis?.raf(ms); clock.update(ms);
     const dt = Math.min(clock.getDelta(), 0.05); time += dt;
@@ -212,6 +217,7 @@ async function start() {
     // el switch del capítulo 3 también se oye
     if (now > 3.6 && now < 4) { if (!clicked && shot.hsPress > 0.6) { clicked = true; thock(); } else if (clicked && shot.hsPress < 0.35) { clicked = false; thock(undefined, true); } }
     if (now > 3.6 && now < 4) { gauge.style.setProperty('--p', shot.hsPress.toFixed(3)); mmOut.textContent = (shot.hsPress * 3.6).toFixed(1); gauge.classList.toggle('on', shot.hsPress >= 0.5); }
+    aim.turning = !!drag?.moved && !studio.painting; aim.spin = shot.user > 0.5; cursor.frame(dt, aim);
     if (!document.hidden) requestAnimationFrame(frame);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) requestAnimationFrame(frame); });
@@ -228,6 +234,8 @@ function flat(why: unknown) {
   $('set-note').textContent = 'Para probarlas hace falta la vista en 3D, y este navegador no pudo abrirla. Recarga la página o prueba en otro.';
   addEventListener('scroll', () => paintText(storyTime(scrollY)), { passive: true });
   addEventListener('resize', measure);
+  // sin escena, el cursor lleva su propio reloj
+  let last = 0; const tick = (ms: number) => { cursor.frame(Math.min((ms - last) / 1000, 0.05)); last = ms; requestAnimationFrame(tick); }; requestAnimationFrame(tick);
 }
 
 start().catch(flat);

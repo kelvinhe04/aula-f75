@@ -21,7 +21,7 @@ interface On {
   set(s: KeycapSet): void;
   /** Retoque de color en el sitio. */
   tweak(s: KeycapSet, legends: boolean): void;
-  light(): void; room(v: boolean): void; voice(try_: boolean): void; photo(): void;
+  light(): void; /** Color principal de la luz y del pincel, si hay uno activo. */ pointer(led: string, brush: string | null): void; room(v: boolean): void; voice(try_: boolean): void; photo(): void;
 }
 
 export interface Studio { /** Pinta una tecla si el pincel está activo. */ brush(key: number): boolean; readonly painting: boolean }
@@ -124,7 +124,8 @@ export function mountStudio(st: Setup, on: On): Studio {
     $('unpaint').hidden = !Object.keys(L.keys).length;
     tint();
   }
-  const tint = () => { const c = st.light.colors; document.documentElement.style.setProperty('--led', c[1] ?? c[0]); };
+  const point = () => { const c = st.light.colors; on.pointer(c[1] ?? c[0], brush === 'cap' ? capBrush : brush === 'led' ? ledBrush : null); };
+  const tint = () => { const c = st.light.colors; document.documentElement.style.setProperty('--led', c[1] ?? c[0]); point(); };
   const lit = () => { tint(); on.light(); touch(); };
   $('effects').innerHTML = EFFECTS.map((e) => `<label class="chip"><input type="radio" name="effect" value="${e.id}"><span>${e.name}</span></label>`).join('');
   $('palettes').addEventListener('change', (e) => { st.palette = (e.target as HTMLInputElement).value; st.light.colors = st.palette === 'own' ? ['#ff2f6a', '#ffd23f', '#2fd6ff'] : [...shades()]; paintLight(); lit(); });
@@ -147,7 +148,7 @@ export function mountStudio(st: Setup, on: On): Studio {
   $('room').addEventListener('change', (e) => { st.room = (e.target as HTMLInputElement).checked; on.room(st.room); touch(); });
 
   // ------------------------------------------------------------------- pincel
-  function setBrush(b: typeof brush) { brush = b; for (const x of all('[data-brush]')) x.setAttribute('aria-pressed', String(x.dataset.brush === b)); document.documentElement.classList.toggle('painting', !!b); paintNote(); }
+  function setBrush(b: typeof brush) { brush = b; for (const x of all('[data-brush]')) x.setAttribute('aria-pressed', String(x.dataset.brush === b)); document.documentElement.classList.toggle('painting', !!b); paintNote(); point(); }
   $('dock').addEventListener('click', (e) => {
     const t = e.target as HTMLElement, b = t.closest<HTMLElement>('[data-brush]')?.dataset.brush as 'cap' | 'led' | undefined;
     if (b) setBrush(brush === b ? null : b);

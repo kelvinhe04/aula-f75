@@ -141,6 +141,25 @@ export class Stage {
     return { x: (p.x * 0.5 + 0.5) * this.w, y: (-p.y * 0.5 + 0.5) * this.h };
   }
 
+  private quad = [0, 1, 2, 3, 4, 5, 6, 7].map(() => new THREE.Vector3());
+  private eye = new THREE.Vector3(); private face = new THREE.Vector3(); private edge = new THREE.Vector3();
+  /** Esquinas de una keycap en la pantalla; null si alguna queda detrás de la cámara. */
+  corners(i: number) {
+    const c = this.quad; this.kb.outline(i, c);
+    // cuánto mira la cara hacia la cámara: 1 de frente, 0 de canto
+    const see = this.kb.root.worldToLocal(this.eye.copy(this.camera.position)).sub(c[0]).normalize();
+    const flat = 1 - THREE.MathUtils.smoothstep(Math.abs(see.dot(this.face.subVectors(c[1], c[0]).cross(this.edge.subVectors(c[3], c[0])).normalize())), 0.22, 0.38);
+    const all = c.map((p) => this.project(p)), q = all.slice(0, 4); if (c.some((p) => p.z > 1)) return null;
+    // de canto la cara es una rayita: ahí se enmarca la tecla entera
+    if (flat <= 0) return q;
+    const xs = all.map((p) => p.x), ys = all.map((p) => p.y), l = Math.min(...xs), r = Math.max(...xs), t = Math.min(...ys), b = Math.max(...ys);
+    const box = [{ x: l, y: t }, { x: r, y: t }, { x: r, y: b }, { x: l, y: b }];
+    // cada esquina de la cara va a la del recuadro que le queda más cerca, sin cruzarse
+    let best = 0, near = Infinity, way = 1;
+    for (const w of [1, -1]) for (let n = 0; n < 4; n++) { const d = q.reduce((a, p, k) => { const o = box[(n + w * k + 8) % 4]; return a + (p.x - o.x) ** 2 + (p.y - o.y) ** 2; }, 0); if (d < near) { near = d; best = n; way = w; } }
+    return q.map((p, k) => { const o = box[(best + way * k + 8) % 4]; return { x: lerp(p.x, o.x, flat), y: lerp(p.y, o.y, flat) }; });
+  }
+
   private ray = new THREE.Raycaster();
   pick(x: number, y: number) {
     this.ray.setFromCamera(new THREE.Vector2((x / this.w) * 2 - 1, -(y / this.h) * 2 + 1), this.camera);

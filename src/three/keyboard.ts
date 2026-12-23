@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { KEYS, BY_ID, ROWS, mm } from './keys';
+import { KEYS, BY_ID, ROWS, mm, type Key } from './keys';
 import { Lights, type LightSetup } from './rgb';
 import { capMaterial, capUniforms, fieldLit, instancedLed, shared } from './materials';
 import { drawLegends, keyColor, legendTexture } from './legends';
@@ -237,6 +237,23 @@ export class Keyboard {
   down(i: number, t: number) { if (this.target[i] === 1) return false; this.target[i] = 1; this.lights.pulse(i, t); return true; }
   up(i: number) { this.target[i] = 0; }
   releaseAll() { this.target.fill(0); }
+
+  /** Contorno de una keycap en coordenadas del teclado: las cuatro esquinas de su cara, en orden, y las cuatro de su base. */
+  outline(i: number, out: THREE.Vector3[]) {
+    const k = KEYS[i], y = this.capHeight(k), x = k.w / 2, z = 0.5;
+    const c = this.capMeshes.find((m) => m.keys.includes(i))!; c.mesh.getMatrixAt(c.keys.indexOf(i), this.o.matrix);
+    if (k.id === 'esc' && this.parts.esc_metal.visible) this.o.matrix.copy(this.parts.esc_metal.matrix);
+    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b], n) => {
+      out[n].set(a * (x - mm(1.9)), y, b * (z - mm(1.7)) - mm(0.5)).applyMatrix4(this.o.matrix);
+      out[n + 4].set(a * (x - mm(0.5)), 0, b * (z - mm(0.5))).applyMatrix4(this.o.matrix);
+    });
+  }
+  private heights = new Map<string, number>();
+  private capHeight(k: Key) {
+    const id = `${this.set.profile}_${k.row}_${k.w}`; let h = this.heights.get(id);
+    if (h === undefined) { h = 0; const p = this.shapes.get(id)?.pos; if (p) for (let n = 1; n < p.length; n += 3) h = Math.max(h, p[n]); this.heights.set(id, h ||= mm(9)); }
+    return h;
+  }
 
   layerY(id: string, explode: number) { const l = LAYERS.find((x) => x.id === id)!; return l.at * this.stretch * layerEase(explode, l.from); }
 

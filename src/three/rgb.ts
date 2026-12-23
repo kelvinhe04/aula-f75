@@ -127,6 +127,12 @@ export class Lights {
     this.field.needsUpdate = true;
   }
 
+  /** Color de un LED listo para CSS, a pleno brillo aunque ahora esté bajo. */
+  css(i: number) {
+    const [r, g, b] = this.colors.subarray(i * 3, i * 3 + 3), m = Math.max(r, g, b, 1e-4);
+    return this.c1.setRGB(r / m, g / m, b / m).getStyle();
+  }
+
   /** Color medio de una zona del teclado, para las luces que bañan la carcasa. */
   zone(x0: number, x1: number, out: THREE.Color) {
     let r = 0, g = 0, b = 0, n = 0;
