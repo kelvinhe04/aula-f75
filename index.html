@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Aula F75, pieza por pieza</title>
+    <meta name="description" content="Un Aula F75 en 3D que se desarma mientras bajas: doce capas, switches LEOBOG Reaper, seis juegos de keycaps y su luz." />
+    <meta name="theme-color" content="#03040a" />
+    <meta property="og:title" content="Aula F75, pieza por pieza" />
+    <meta property="og:description" content="Desármalo con el scroll y cámbiale las keycaps." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://kelvinhe04.github.io/aula-f75/poster.jpg" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <script type="module" crossorigin src="./assets/index-CAur7Wjl.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-D9ceyOdo.css">
+  </head>
+  <body>
+    <canvas id="stage" aria-hidden="true"></canvas>
+    <div class="labels" id="labels" aria-hidden="true"></div>
+
+    <header class="bar">
+      <a class="mark" href="#inicio" aria-label="Aula F75, inicio">F75</a>
+      <nav aria-label="Principal">
+        <button type="button" id="sound" aria-pressed="false">Sonido</button>
+        <a href="#keycaps">Cambiar keycaps</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="ch" id="inicio" style="--len: 260">
+        <div class="pin hero">
+          <div class="copy" data-to="0.22">
+            <h1>Aula F75</h1>
+            <p class="lead fine">Ochenta teclas de hielo y mucha luz. Escribe en tu teclado: este te sigue.</p>
+            <p class="lead coarse">Ochenta teclas de hielo y mucha luz. Tócalas: responden.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="ch" style="--len: 280">
+        <div class="pin high">
+          <div class="copy" data-from="0.1" data-to="0.74">
+            <h2>La luz pasa por&nbsp;dentro</h2>
+            <p>Las keycaps son transparentes y están craqueladas como hielo. Cada LED apunta hacia ti, choca con las grietas y sale por todos los lados de la tecla.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="ch" style="--len: 480">
+        <div class="pin explode">
+          <div class="copy" data-from="0.02" data-to="0.3">
+            <h2>Doce piezas entre tu dedo y la&nbsp;mesa</h2>
+            <p>El teclado se siente blando porque la placa cuelga de hojas de resorte. Suena lleno porque debajo hay cinco capas que se tragan el eco.</p>
+          </div>
+          <ol class="sr" id="layers"></ol>
+        </div>
+      </section>
+
+      <section class="ch" style="--len: 480">
+        <div class="pin low">
+          <div class="copy" data-from="0.08" data-to="0.6">
+            <h2>Reaper, por&nbsp;dentro</h2>
+            <p>El switch es lineal: un vástago lima de POM, un resorte y una lámina de cobre. Nada hace clic ni raspa en el camino, y la ventana transparente deja subir la luz.</p>
+          </div>
+          <div class="copy" data-from="0.66" data-to="0.94">
+            <h2>1.8&nbsp;mm y ya&nbsp;escribió</h2>
+            <p>La tecla se activa a mitad de camino, con 45&nbsp;gramos. El resto del recorrido es solo para el gusto de llegar al fondo.</p>
+            <div class="gauge" id="gauge">
+              <div class="track"><i></i><b style="top: 50%"></b><b style="top: 100%"></b></div>
+              <p class="now"><output id="mm">0.0</output> mm</p>
+              <p class="tick" style="top: 50%">1.8&nbsp;mm, 45&nbsp;gf: activa</p>
+              <p class="tick" style="top: 100%">3.6&nbsp;mm, 55&nbsp;gf: fondo</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="ch" style="--len: 260">
+        <div class="pin base">
+          <div class="copy" data-from="0.12" data-to="0.74">
+            <h2>Cable, 2.4&nbsp;GHz o&nbsp;Bluetooth</h2>
+            <p>El interruptor de atrás decide. A un lado va el <span class="nb">USB-C</span>; al otro, la ranura donde se guarda el receptor para que no se pierda. Las patas abren en dos alturas.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="ch" id="keycaps" style="--len: 220">
+        <div class="pin studio">
+          <div class="copy studio-head" data-from="-0.08" data-to="0.56">
+            <h2>Cámbiale las&nbsp;keycaps</h2>
+            <p id="set-note"></p>
+          </div>
+          <div class="dock" id="dock" data-from="-0.08" data-to="0.56">
+            <fieldset class="sets"><legend class="sr">Keycaps</legend><div id="sets"></div></fieldset>
+            <div class="lights">
+              <fieldset><legend>Luz</legend><div id="palettes"></div></fieldset>
+              <fieldset><legend>Efecto</legend><div id="effects"></div></fieldset>
+              <label class="room"><input type="checkbox" id="room" role="switch" /><span>Luz del cuarto</span></label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="ch sheet" id="ficha">
+        <div class="sheet-in">
+          <h2>Ficha</h2>
+          <dl>
+            <div><dt>Formato</dt><dd>75&nbsp;%, 80 teclas y perilla</dd></div>
+            <div><dt>Switches</dt><dd>LEOBOG Reaper, lineales, 45&nbsp;gf, 3.6&nbsp;mm de recorrido</dd></div>
+            <div><dt>PCB</dt><dd>1.2&nbsp;mm, hot-swap para switches de 3 y 5 pines</dd></div>
+            <div><dt>Montaje</dt><dd>Gasket con hojas de resorte y cinco capas de relleno</dd></div>
+            <div><dt>Conexión</dt><dd><span class="nb">USB-C</span>, 2.4&nbsp;GHz y Bluetooth</dd></div>
+            <div><dt>Batería</dt><dd>4000&nbsp;mAh</dd></div>
+            <div><dt>Medidas</dt><dd>322.7 × 143.2 × 43.1&nbsp;mm</dd></div>
+            <div><dt>Peso</dt><dd>1023&nbsp;g con cable y receptor</dd></div>
+          </dl>
+          <footer>
+            <p>Hecho por <a href="https://github.com/kelvinhe04">Kelvin He</a> a partir de su propio teclado: modelado en Blender, dibujado en vivo con Three.js. La letra de los títulos sale de las keycaps.</p>
+            <p>Proyecto personal, sin relación con AULA, EPOMAKER ni LEOBOG.</p>
+          </footer>
+        </div>
+      </section>
+    </main>
+    <p class="boot" id="boot" role="status">Cargando <output id="pct">0</output>&nbsp;%</p>
+  </body>
+</html>
