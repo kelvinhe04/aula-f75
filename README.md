@@ -12,7 +12,7 @@ Página en 3D de un teclado Aula F75 que se desarma con el scroll y al que se le
 - **Letra**: `tools/font/build_font.py` dibuja la tipografía de los títulos a partir de las keycaps.
 - **Keycaps**: los 108 juegos están en `src/data/sets.ts`, con su material, perfil, letras y colores. Para añadir uno, basta con agregar una entrada. Las ocho formas (OEM, Cherry, SA, MT3, ASA, DSA, XDA, MOA) se generan en `src/three/caps.ts`.
 - **Luz**: once efectos en `src/three/rgb.ts`, con colores, velocidad, brillo y tecla por tecla.
-- **Sonido**: trece switches sintetizados en `src/sound.ts`; no hay grabaciones.
+- **Sonido**: trece switches con grabaciones reales, una por tecla en los Cherry y el Topre. `tools/sound/build_sounds.py` las recorta y las nivela; las fuentes y licencias están en `public/licencias-sonido.txt`.
 - **Configuración**: `src/ui/setup.ts` la guarda en el navegador y la mete en un enlace para compartir.
 
 ## Comandos

@@ -3,7 +3,7 @@ import './style.css';
 import Lenis from 'lenis';
 import * as THREE from 'three';
 import { MATERIALS, PROFILES, type KeycapSet } from './data/sets';
-import { BY_CODE, BY_ID, KEYS } from './three/keys';
+import { BY_CODE, BY_ID } from './three/keys';
 import { Keyboard, LAYERS } from './three/keyboard';
 import { KANA_TEXT } from './three/legends';
 import { Stage } from './three/stage';
@@ -11,7 +11,7 @@ import { REST, buildStory, type Shot } from './story';
 import { mountStudio } from './ui/studio';
 import { mountRail } from './ui/rail';
 import { restore, type Setup } from './ui/setup';
-import { heard, setPitch, setSound, setVoice, setVolume, soundOn, thock } from './sound';
+import { VOICES, heard, ready, setPitch, setSound, setVoice, setVolume, soundOn, thock } from './sound';
 
 const root = document.documentElement;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -109,8 +109,8 @@ async function start() {
   // ------------------------------------------------------------------- teclas
   const clock = new THREE.Timer(); clock.connect(document);
   let time = 0, touched = -99;
-  const hit = (i: number) => { touched = time; if (board.down(i, time)) thock(KEYS[i].w, false, KEYS[i].cx / 8, KEYS[i].id); };
-  const lift = (i: number) => { board.up(i); thock(KEYS[i].w, true, KEYS[i].cx / 8); };
+  const hit = (i: number) => { touched = time; if (board.down(i, time)) thock(i); };
+  const lift = (i: number) => { board.up(i); thock(i, true); };
   addEventListener('keydown', (e) => { const i = BY_CODE.get(e.code); if (i !== undefined && !e.repeat) hit(i); });
   addEventListener('keyup', (e) => { const i = BY_CODE.get(e.code); if (i !== undefined) lift(i); });
   addEventListener('blur', () => board.releaseAll());
@@ -144,8 +144,13 @@ async function start() {
   const power = (v: boolean) => { setSound(v); sound.setAttribute('aria-pressed', String(v)); };
   const tap = (id: string, at: number) => setTimeout(() => { const i = BY_ID.get(id)!; hit(i); setTimeout(() => lift(i), 85); }, at);
   /** Muestra un sonido: unas teclas al vuelo, de las chicas a la barra espaciadora. */
-  demo = () => { if (!soundOn()) power(true); [['f', 0], ['7', 120], ['5', 235], ['space', 400]].forEach(([id, at]) => tap(id as string, at as number)); };
-  sound.addEventListener('click', () => { power(!soundOn()); if (soundOn()) tap('s', 0); });
+  demo = async () => {
+    if (!soundOn()) power(true);
+    const id = setup.voice, ok = await ready(); if (setup.voice !== id) return;
+    $('voice-note').textContent = ok ? VOICES.find((v) => v.id === id)!.note : 'No se pudo cargar este sonido. Revisa tu conexión y tócalo otra vez.'; if (!ok) return;
+    [['f', 0], ['7', 120], ['5', 235], ['space', 400]].forEach(([id, at]) => tap(id as string, at as number));
+  };
+  sound.addEventListener('click', () => { power(!soundOn()); if (soundOn()) void ready().then((ok) => { if (ok) tap('s', 0); }); });
   heard.addEventListener('hit', () => { for (const [n, i] of [...sound.querySelectorAll('i')].entries()) i.animate([{ transform: 'scaleY(1)' }, { transform: `scaleY(${1.5 + Math.random() * 1.3})` }, { transform: 'scaleY(1)' }], { duration: 170 + n * 40, easing: 'ease-out' }); });
 
   // el teclado escribe su nombre mientras nadie lo toca
@@ -205,7 +210,7 @@ async function start() {
     });
     if (edge) labelBox.classList.toggle('short', edge + 300 > innerWidth);
     // el switch del capítulo 3 también se oye
-    if (now > 3.6 && now < 4) { if (!clicked && shot.hsPress > 0.6) { clicked = true; thock(); } else if (clicked && shot.hsPress < 0.35) { clicked = false; thock(1, true); } }
+    if (now > 3.6 && now < 4) { if (!clicked && shot.hsPress > 0.6) { clicked = true; thock(); } else if (clicked && shot.hsPress < 0.35) { clicked = false; thock(undefined, true); } }
     if (now > 3.6 && now < 4) { gauge.style.setProperty('--p', shot.hsPress.toFixed(3)); mmOut.textContent = (shot.hsPress * 3.6).toFixed(1); gauge.classList.toggle('on', shot.hsPress >= 0.5); }
     if (!document.hidden) requestAnimationFrame(frame);
   }
