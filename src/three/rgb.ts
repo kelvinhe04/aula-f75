@@ -1,15 +1,31 @@
 import * as THREE from 'three';
 import { KEYS, COLS } from './keys';
 
-export type Effect = 'wave' | 'breathe' | 'fire' | 'ripple' | 'still';
+export type Effect = 'wave' | 'cycle' | 'breathe' | 'swirl' | 'aurora' | 'fire' | 'rain' | 'stars' | 'scan' | 'ripple' | 'still';
 
 export const EFFECTS: { id: Effect; name: string }[] = [
   { id: 'wave', name: 'Ola' },
+  { id: 'swirl', name: 'Remolino' },
+  { id: 'cycle', name: 'Ciclo' },
   { id: 'breathe', name: 'Respiración' },
+  { id: 'aurora', name: 'Aurora' },
   { id: 'fire', name: 'Fuego' },
+  { id: 'rain', name: 'Lluvia' },
+  { id: 'stars', name: 'Titileo' },
+  { id: 'scan', name: 'Escáner' },
   { id: 'ripple', name: 'Al tocar' },
   { id: 'still', name: 'Fija' },
 ];
+
+/** Todo lo que se puede ajustar de la luz. */
+export interface LightSetup {
+  colors: string[]; effect: Effect;
+  /** Multiplicadores: 1 es lo normal. */
+  speed: number; level: number;
+  reverse: boolean;
+  /** Color de la barra de luz y de las teclas pintadas una por una. */
+  bar: string; keys: Record<string, string>;
+}
 
 interface Look { palette: THREE.Color[]; effect: Effect }
 interface Pulse { x: number; z: number; t: number }
@@ -25,6 +41,7 @@ export const FIELD_SIZE = new THREE.Vector2(19, 9.5);
 export class Lights {
   readonly colors = new Float32Array(KEYS.length * 3);
   readonly field: THREE.DataTexture;
+  readonly bar = new THREE.Color('#eaf4ff');
   private data = new Uint16Array(FIELD_W * FIELD_H * 4);
   private near: Int16Array;
   private weight: Float32Array;
@@ -32,11 +49,15 @@ export class Lights {
   private to: Look;
   private mix = new Float32Array(KEYS.length).fill(1);
   private pulses: Pulse[] = [];
+  /** Reloj propio: cambiar la velocidad no hace saltar el dibujo. */
+  private clock = 0; private speed = 1; private level = 1; private levelTo = 1;
+  private barTo = new THREE.Color('#eaf4ff');
+  private painted: (THREE.Color | null)[] = KEYS.map(() => null);
   private c1 = new THREE.Color();
   private c2 = new THREE.Color();
 
-  constructor(palette: string[], effect: Effect) {
-    this.from = this.to = look(palette, effect);
+  constructor(setup: LightSetup) {
+    this.from = this.to = look(setup);
     this.field = new THREE.DataTexture(this.data, FIELD_W, FIELD_H, THREE.RGBAFormat, THREE.HalfFloatType);
     this.field.minFilter = this.field.magFilter = THREE.LinearFilter;
     this.field.wrapS = this.field.wrapT = THREE.ClampToEdgeWrapping;
@@ -49,28 +70,35 @@ export class Lights {
       const best = KEYS.map((k) => ({ i: k.i, d: (k.cx - x) ** 2 + (k.cz + 0.22 - z) ** 2 })).sort((a, b) => a.d - b.d).slice(0, K);
       best.forEach((b, k) => { const o = (j * FIELD_W + i) * K + k; this.near[o] = b.i; this.weight[o] = Math.exp(-b.d / 0.38); });
     }
+    this.set(setup); this.mix.fill(1); this.level = this.levelTo; this.bar.copy(this.barTo);
   }
 
-  /** Cambia el aspecto; cada tecla hace la transición cuando se lo indique `settle`. */
-  set(palette: string[], effect: Effect, instant = false) {
-    this.from = this.to; this.to = look(palette, effect);
-    this.mix.fill(instant ? 1 : 0);
+  /** Cambia la luz. Solo hay transición si cambian los colores o el efecto. */
+  set(s: LightSetup) {
+    const next = look(s), same = next.effect === this.to.effect && next.palette.length === this.to.palette.length && next.palette.every((c, i) => c.equals(this.to.palette[i]));
+    if (!same) { this.from = this.to; this.to = next; this.mix.fill(0); }
+    this.speed = s.speed * (s.reverse ? -1 : 1); this.levelTo = s.level; this.barTo.set(s.bar);
+    KEYS.forEach((k) => { this.painted[k.i] = s.keys[k.id] ? new THREE.Color(s.keys[k.id]) : null; });
   }
-  settle(i: number, v: number) { this.mix[i] = v; }
-  settleAll(dt: number) { for (let i = 0; i < this.mix.length; i++) this.mix[i] = Math.min(1, this.mix[i] + dt * 1.6); }
 
   pulse(i: number, t: number) {
     this.pulses.push({ x: KEYS[i].cx, z: KEYS[i].cz, t });
     if (this.pulses.length > 10) this.pulses.shift();
   }
 
-  update(t: number, boot: number) {
+  /** `t` es el reloj de la página; `still` congela los efectos (movimiento reducido). */
+  update(t: number, dt: number, boot: number, still = false) {
     this.pulses = this.pulses.filter((p) => t - p.t < 1.6);
-    const { c1, c2, colors } = this;
+    if (!still) this.clock += dt * this.speed;
+    const { c1, c2, colors, clock } = this, k7 = 1 - Math.exp(-dt * 7);
+    this.level += (this.levelTo - this.level) * k7; this.bar.lerp(this.barTo, k7);
     for (const k of KEYS) {
-      const m = this.mix[k.i];
-      sample(this.to, k.cx, k.cz, t, c1);
-      if (m < 1) { sample(this.from, k.cx, k.cz, t, c2); c1.lerp(c2, 1 - m); }
+      const m = (this.mix[k.i] = Math.min(1, this.mix[k.i] + dt * 1.6)), solid = this.painted[k.i];
+      if (solid) c1.copy(solid);
+      else {
+        sample(this.to, k.cx, k.cz, clock, c1);
+        if (m < 1) { sample(this.from, k.cx, k.cz, clock, c2); c1.lerp(c2, 1 - m); }
+      }
       let gain = 1;
       for (const p of this.pulses) {
         const age = t - p.t, d = Math.hypot(k.cx - p.x, k.cz - p.z);
@@ -82,7 +110,7 @@ export class Lights {
       // encendido: la luz entra desde la izquierda
       const e = THREE.MathUtils.smoothstep(boot * (COLS + 8) - (k.cx + COLS / 2) - Math.abs(k.cz) * 0.5, 0, 5);
       const flash = 1 + 1.4 * e * (1 - e) * 4;
-      gain *= e * flash;
+      gain *= e * flash * this.level;
       colors[k.i * 3] = c1.r * gain; colors[k.i * 3 + 1] = c1.g * gain; colors[k.i * 3 + 2] = c1.b * gain;
     }
     const K = 6, h = THREE.DataUtils.toHalfFloat;
@@ -105,8 +133,8 @@ export class Lights {
   }
 }
 
-function look(palette: string[], effect: Effect): Look {
-  return { effect, palette: palette.map((p) => new THREE.Color(p)) };
+function look(s: LightSetup): Look {
+  return { effect: s.effect, palette: s.colors.map((p) => new THREE.Color(p)) };
 }
 
 function ramp(p: THREE.Color[], u: number, out: THREE.Color, loop: boolean) {
@@ -131,6 +159,27 @@ function sample(l: Look, x: number, z: number, t: number, out: THREE.Color) {
     case 'breathe': {
       const b = 0.5 + 0.5 * (0.5 + 0.5 * Math.sin(t * 1.15 - u * 1.2));
       return ramp(l.palette, u * 0.5 + t * 0.03, out, true).multiplyScalar(b);
+    }
+    case 'cycle': return ramp(l.palette, t * 0.07, out, true);
+    // gira alrededor del centro, como agua por el desagüe
+    case 'swirl': return ramp(l.palette, Math.atan2(z * 1.5, x) / (Math.PI * 2) + Math.hypot(x, z * 1.6) * 0.05 - t * 0.11, out, true);
+    case 'aurora': {
+      const a = noise(x * 0.22 + t * 0.25, z * 0.3 + t * 0.12), b = noise(x * 0.5 - t * 0.35 + 40, z * 0.45 + 9);
+      return ramp(l.palette, a * 1.3 + t * 0.02, out, true).multiplyScalar(0.3 + 1.05 * b);
+    }
+    case 'rain': {
+      // cada columna suelta su gota a destiempo
+      const c = Math.floor(x + 8), h = hash(c, 3), f = t * (0.42 + h * 0.4) + h * 7, y = (f - Math.floor(f)) * 9.5 - 4.4, d = y - z;
+      const drop = d < -0.45 ? 0 : d < 0 ? 1 : Math.exp(-d * 0.95);
+      return ramp(l.palette, hash(c, Math.floor(f) + 11), out, true).multiplyScalar(0.07 + 1.25 * drop);
+    }
+    case 'stars': {
+      const h = hash(Math.round(x * 4), Math.round(z * 4) + 5), f = t * (0.22 + h * 0.3) + h * 13, k = f - Math.floor(f);
+      return ramp(l.palette, hash(Math.floor(f), h * 91), out, true).multiplyScalar(0.1 + 1.35 * Math.sin(Math.PI * k) ** 4);
+    }
+    case 'scan': {
+      const f = Math.abs(((((t * 0.34) % 2) + 2) % 2) - 1), d = Math.abs(x - (f * 19 - 9.5));
+      return ramp(l.palette, u * 0.6 + t * 0.03, out, true).multiplyScalar(0.1 + 1.5 * Math.exp(-d * d * 0.32));
     }
     case 'fire': {
       const h = (z + 3.15) / 6.3; // 0 atrás, 1 al frente

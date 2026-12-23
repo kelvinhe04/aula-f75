@@ -44,6 +44,9 @@ export function capUniforms(blank: THREE.Texture) {
     // x = set anterior, y = set nuevo; cada tecla elige con aSet
     uTop: { value: new THREE.Vector2(1, 1) }, uSide: { value: new THREE.Vector2(1, 1) },
     uRough: { value: new THREE.Vector2(0.3, 0.3) }, uShardK: { value: new THREE.Vector2(1, 1) }, uShine: { value: new THREE.Vector2(0, 0) },
+    uMetal: { value: new THREE.Vector2(0, 0) }, uGrain: { value: new THREE.Vector2(0, 0) },
+    /** Altura de la leyenda en la cara frontal; 0 si va arriba, como siempre. */
+    uFront: { value: new THREE.Vector2(0, 0) },
   };
 }
 export type CapUniforms = ReturnType<typeof capUniforms>;
@@ -60,19 +63,30 @@ export function capMaterial(u: CapUniforms, transmissive: boolean) {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute vec3 aLed, aKey; attribute vec3 aTopC; attribute vec3 aSideC; attribute float aSet;
+        attribute vec3 aLed, aKey, aTopC, aSideC, aPosB, aNrmB; attribute float aSet;
         varying vec3 vLed, vTopC, vSideC, vLoc, vNrm; varying vec2 vKeyP; varying float vSet, vWide;`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vLed = aLed; vKeyP = aKey.xy; vWide = aKey.z; vTopC = aTopC; vSideC = aSideC; vSet = aSet; vLoc = position; vNrm = normal;`);
+      // las dos ranuras pueden tener formas distintas: la tecla se funde de una a otra
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normalize(mix(normal, aNrmB, aSet));')
+      .replace('#include <begin_vertex>', `vec3 transformed = mix(position, aPosB, aSet);
+        vLed = aLed; vKeyP = aKey.xy; vWide = aKey.z; vTopC = aTopC; vSideC = aSideC; vSet = aSet; vLoc = transformed; vNrm = objectNormal;`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform sampler2D uShardTex, uLegA, uLegB; uniform float uGlow; uniform vec2 uTop, uSide, uRough, uShardK, uShine;
-        varying vec3 vLed, vTopC, vSideC, vLoc, vNrm; varying vec2 vKeyP; varying float vSet, vWide;`)
+        uniform sampler2D uShardTex, uLegA, uLegB; uniform float uGlow; uniform vec2 uTop, uSide, uRough, uShardK, uShine, uMetal, uGrain, uFront;
+        varying vec3 vLed, vTopC, vSideC, vLoc, vNrm; varying vec2 vKeyP; varying float vSet, vWide;
+        float vh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); return mix(mix(vh(i), vh(i + vec2(1., 0.)), f.x), mix(vh(i + vec2(0., 1.)), vh(i + 1.), f.x), f.y); }
+        // el lienzo de leyendas se mira desde arriba o, si van al frente, de cara a la persona
+        vec4 legend(sampler2D t, float front, float topM, float frontM) {
+          vec2 off = front > 0. ? vec2(vLoc.x, front - vLoc.y) : vLoc.xz;
+          vec2 uv = (vKeyP + off + vec2(${(COLS / 2).toFixed(3)}, ${(ROWS / 2).toFixed(3)})) / vec2(${COLS.toFixed(3)}, ${ROWS.toFixed(3)});
+          return texture2D(t, uv) * (front > 0. ? frontM : topM);
+        }`)
       .replace('#include <color_fragment>', `
         vec3 capN = normalize(vNrm);
         float topM = smoothstep(.55, .86, capN.y);
-        vec2 luv = (vKeyP + vLoc.xz + vec2(${(COLS / 2).toFixed(3)}, ${(ROWS / 2).toFixed(3)})) / vec2(${COLS.toFixed(3)}, ${ROWS.toFixed(3)});
-        vec4 ink = mix(texture2D(uLegA, luv), texture2D(uLegB, luv), vSet) * topM;
+        float frontM = smoothstep(.6, .8, capN.z);
+        vec4 ink = mix(legend(uLegA, uFront.x, topM, frontM), legend(uLegB, uFront.y, topM, frontM), vSet);
+        float metal = mix(uMetal.x, uMetal.y, vSet), grain = mix(uGrain.x, uGrain.y, vSet);
         float shine = mix(uShine.x, uShine.y, vSet), shardK = mix(uShardK.x, uShardK.y, vSet);
         float trans = mix(mix(uSide.x, uSide.y, vSet), mix(uTop.x, uTop.y, vSet), topM);
         // esquirlas: una capa en la superficie y otra más adentro, con paralaje
@@ -83,9 +97,19 @@ export function capMaterial(u: CapUniforms, transmissive: boolean) {
         suv += fract(vKeyP * vec2(.371, .719));
         vec4 sh1 = texture2D(uShardTex, suv * .62), sh2 = texture2D(uShardTex, suv * .9 - par * .12 + .37);
         float crack = mix(1., .42 + 1.15 * sh2.b * (.6 + .5 * sh1.b) + sh2.a * .35, shardK);
-        diffuseColor.rgb = mix(vSideC, vTopC, topM) * mix(1., .9 + .16 * sh2.b, shardK) * (1. - ink.a) + ink.rgb;`)
+        diffuseColor.rgb = mix(vSideC, vTopC, topM) * mix(1., .9 + .16 * sh2.b, shardK);
+        if (grain > 0.) {
+          // veta: anillos muy alargados, distintos en cada tecla
+          vec2 gp = (an.y > .6 ? vLoc.xz : (an.x > an.z ? vLoc.zy : vLoc.xy)) + vKeyP * 3.7;
+          float n = vn(gp * vec2(1.1, 3.4)), ring = .5 + .5 * sin(gp.y * 34. + n * 9. + gp.x * 1.4);
+          float fine = vn(gp * vec2(7., 120.));
+          diffuseColor.rgb *= mix(1., .7 + .34 * smoothstep(.15, .95, ring) + .16 * fine, grain);
+        }
+        diffuseColor.rgb = diffuseColor.rgb * (1. - ink.a) + ink.rgb;`)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(uRough.x, uRough.y, vSet) * mix(1., .72 + .5 * sh1.b, shardK);
+        roughnessFactor += metal * (vn(vLoc.xz * vec2(3., 110.) + vKeyP * 9.) - .5) * .05;
         roughnessFactor = mix(roughnessFactor, .5, ink.a);`)
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metal * (1. - ink.a);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         normal = normalize(normal + (viewMatrix * vec4((sh1.r - .5) * 2., 0., (sh1.g - .5) * 2., 0.)).xyz * shardK * mix(.34, .09, topM));`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>

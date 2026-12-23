@@ -76,13 +76,13 @@ export class Stage {
   frame(s: Shot, t: number, dt: number) {
     const { kb } = this, u = this.desk.material.uniforms, room = s.room;
     this.bg.copy(NIGHT).lerp(DAY, room);
-    this.scene.environmentIntensity = lerp(0.05 + kb.dim * 0.17, 0.95, room);
+    this.scene.environmentIntensity = lerp(0.05 + kb.dim * 0.33, 0.95, room);
     // el metal vive de los reflejos: conserva los suyos cuando el cuarto se apaga
     for (const m of kb.metals) m.envMapIntensity = lerp(0.4, 0.95, room);
-    this.key.intensity = 2.5 * room + kb.dim * 0.75 * (1 - room);
+    this.key.intensity = 2.5 * room + kb.dim * 1.35 * (1 - room);
     this.renderer.shadowMap.needsUpdate = this.key.intensity > 0.01; this.rim.intensity = lerp(0.22, 0.9, room);
     this.bloom.strength = lerp(0.42, 0.0, room) * clamp(s.glow, 0, 1); this.bloom.enabled = this.bloom.strength > 0.01;
-    this.wash.forEach((p, i) => { kb.lights.zone(-8 + i * 8, i * 8, p.color); p.intensity = 5 * s.glow * (1 - room * 0.75) * (1 - clamp(s.explode * 2, 0, 1)); });
+    this.wash.forEach((p, i) => { kb.lights.zone(-8 + i * 8, i * 8, p.color); p.intensity = 5 * kb.wash * s.glow * (1 - room * 0.75) * (1 - clamp(s.explode * 2, 0, 1)); });
 
     // teclado
     const feet = s.feet * 0.075;
@@ -96,20 +96,42 @@ export class Stage {
 
     // switch protagonista: sale de su sitio y viaja al centro
     if (s.hs > 0) {
-      kb.heroHome(s.explode, this.home).applyEuler(kb.root.rotation).add(kb.root.position);
+      // su punto de partida no cae con el teclado: así el switch sube respecto a lo que lo rodea
+      kb.heroHome(s.explode, this.home).applyEuler(kb.root.rotation).add(kb.root.position); this.home.y -= Math.min(0, s.y);
       const k = s.hs * s.hs * (3 - 2 * s.hs);
       kb.hero.position.copy(this.home).lerp(new THREE.Vector3(0, s.hy, 0), k);
       kb.hero.rotation.set(lerp(kb.root.rotation.x, 0, k), lerp(kb.root.rotation.y, degToRad(s.hr), k), 0);
     }
 
     // cámara
-    const portrait = clamp(1.62 / this.camera.aspect, 1, 4), fit = lerp(1, portrait, s.fit);
-    const az = degToRad(s.az + this.orbit.az * s.user), el = degToRad(clamp(s.el + this.orbit.el * s.user, -80, 88)), d = s.dist * fit;
-    this.target.set(s.tx, s.ty, s.tz);
-    this.camera.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(d).add(this.target);
-    this.camera.fov = s.fov; this.camera.lookAt(this.target);
+    this.place(this.camera, s, s.dist, this.orbit.az * s.user, this.orbit.el * s.user);
     this.camera.setViewOffset(this.w, this.h, -s.sx * this.w, -s.sy * this.h, this.w, this.h);
     this.composer.render(dt);
+  }
+
+  private place(cam: THREE.PerspectiveCamera, s: Shot, dist: number, turn = 0, tip = 0) {
+    const portrait = clamp(1.62 / this.camera.aspect, 1, 4), fit = lerp(1, portrait, s.fit);
+    const az = degToRad(s.az + turn), el = degToRad(clamp(s.el + tip, -80, 88));
+    this.target.set(s.tx, s.ty, s.tz);
+    cam.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(dist * fit).add(this.target);
+    cam.fov = s.fov; cam.lookAt(this.target);
+  }
+
+  /** Aleja y centra el plano para que el teclado quepa entre dos alturas de la pantalla (0 arriba, 1 abajo). */
+  private probe = new THREE.PerspectiveCamera();
+  private corner = new THREE.Vector3();
+  fitBetween(s: Shot, top: number, bottom: number) {
+    const cam = this.probe, free = Math.max(0.2, bottom - top); let dist = s.dist, lo = 0, hi = 1;
+    cam.aspect = this.camera.aspect; cam.near = this.camera.near; cam.far = this.camera.far;
+    for (let i = 0; i < 4; i++) {
+      this.place(cam, s, dist); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); lo = 9; hi = -9;
+      for (let c = 0; c < 8; c++) {
+        this.corner.set(c & 1 ? 8.35 : -8.35, c & 2 ? 0.8 : -0.85, c & 4 ? 3.6 : -3.45).applyMatrix4(this.kb.root.matrixWorld).project(cam);
+        const y = 0.5 - this.corner.y / 2; lo = Math.min(lo, y); hi = Math.max(hi, y);
+      }
+      dist = Math.max(s.dist, dist * (hi - lo) / free);
+    }
+    return { dist, sy: (top + bottom) / 2 - (lo + hi) / 2 };
   }
 
   /** Coordenadas de pantalla de un punto del teclado. */

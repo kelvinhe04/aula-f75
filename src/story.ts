@@ -3,7 +3,7 @@ import gsap from 'gsap';
 /** Todo lo que cambia con el scroll. La cámara orbita alrededor de (tx, ty, tz). */
 export const REST = {
   az: 0, el: 50, dist: 24, tx: 0, ty: 0, tz: 0, fov: 28, sx: 0, sy: 0, fit: 1, user: 0,
-  y: 0, rx: 0, ry: 0, rz: 0, room: 0, glow: 1, desk: 1, explode: 0, feet: 0,
+  y: 0, rx: 0, ry: 0, rz: 0, room: 0, glow: 1, desk: 1, explode: 0, part: 0, feet: 0,
   hs: 0, hy: 0, hr: 0, hsOpen: 0, hsPress: 0,
 };
 export type Shot = typeof REST;
@@ -33,8 +33,10 @@ export function buildStory(shot: Shot, tall: boolean, short = false) {
   // el título se va y el despiece ocupa su sitio, con las etiquetas a la derecha
   tl.to(shot, { sx: v(-0.07, -0.075), dist: v(35, 26.5), duration: 0.24 }, 2.26);
   // 2 → 3: un switch se queda; el resto sale de cuadro
-  tl.to(shot, { hs: 1, duration: 0.3, ease: 'power2.inOut' }, 2.84);
-  tl.to(shot, { y: -17, duration: 0.34, ease: 'power2.in' }, 2.84);
+  // las keycaps se abren, el switch pasa por el hueco y el resto cae
+  tl.to(shot, { part: 1, duration: 0.13, ease: 'none' }, 2.76);
+  tl.to(shot, { y: v(-19, -36), duration: 0.32, ease: 'power1.in' }, 2.86);
+  tl.to(shot, { hs: 1, duration: 0.36, ease: 'power2.inOut' }, 2.86);
   tl.to(shot, { az: 0, el: 14, dist: v(4.4, 4.4), tx: 0, ty: v(0.12, 0.16), sx: v(0.19, 0), sy: v(0, -0.13), fit: v(1, 0.62), hr: 32, duration: 0.36, ease: 'power2.inOut' }, 2.86);
   // 3: se abre, se vuelve a cerrar y se pulsa
   tl.to(shot, { hsOpen: 1, duration: 0.24 }, 3.22);
@@ -45,7 +47,7 @@ export function buildStory(shot: Shot, tall: boolean, short = false) {
   tl.to(shot, { hsPress: 1, duration: 0.13, ease: 'none' }, 3.7);
   tl.to(shot, { hsPress: 0, duration: 0.07, ease: 'power2.out' }, 3.87);
   // 3 → 4: vuelve el teclado entero, visto por detrás
-  tl.set(shot, { explode: 0 }, 3.9);
+  tl.set(shot, { explode: 0, part: 0 }, 3.9);
   tl.to(shot, { hy: 6, duration: 0.14, ease: 'power2.in' }, 3.88);
   tl.set(shot, { hs: 0 }, 4.03);
   tl.set(shot, { az: 214 }, 3.93).set(shot, { az: 180 + v(24, 24) }, 3.94);
