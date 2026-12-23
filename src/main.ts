@@ -13,6 +13,7 @@ import { mountRail } from './ui/rail';
 import { mountCursor } from './ui/cursor';
 import { restore, type Setup } from './ui/setup';
 import { VOICES, heard, ready, setPitch, setSound, setVoice, setVolume, soundOn, thock } from './sound';
+import model from './assets/f75.glb?url'; // con huella en el nombre: el modelo y el código siempre van a la par
 
 const root = document.documentElement;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -82,7 +83,7 @@ async function start() {
   // las leyendas se pintan en un lienzo: las fuentes tienen que estar antes
   const fonts = Promise.all([['400 40px "F75 Legend"', 'F75'], ['600 40px "M PLUS 1 Variable"', KANA_TEXT], ['600 40px "M PLUS 1 Variable"', 'Shift←↑→↓'], ['800 40px "M PLUS 1 Variable"', 'PRINT STREAM'], ['500 40px "M PLUS 1 Variable"', '型号']]
     .map(([f, s]) => document.fonts.load(f, s))).catch(() => []);
-  await board.load('./models/f75.glb', fonts, (f) => { $('pct').textContent = String(Math.round(f * 100)); });
+  await board.load(model, fonts, (f) => { $('pct').textContent = String(Math.round(f * 100)); });
   $('boot').textContent = 'Encendiendo';
   const stage = new Stage($('stage') as HTMLCanvasElement, board, lite);
   kb = board;

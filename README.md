@@ -28,7 +28,7 @@ Para regenerar el modelo:
 
 ```sh
 blender -b --factory-startup -P tools/blender/build_model.py -- build/f75-raw.glb
-npx gltf-transform optimize build/f75-raw.glb public/models/f75.glb --compress meshopt --instance false --join false --flatten false --palette false --simplify false --texture-compress false
+npx gltf-transform optimize build/f75-raw.glb src/assets/f75.glb --compress meshopt --instance false --join false --flatten false --palette false --simplify false --texture-compress false
 ```
 
 `npm run deploy` compila la página y la publica en GitHub Pages (rama `gh-pages`).
