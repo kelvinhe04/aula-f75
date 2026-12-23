@@ -78,15 +78,15 @@ export class Stage {
     this.bg.copy(NIGHT).lerp(DAY, room);
     this.scene.environmentIntensity = lerp(0.05 + kb.dim * 0.33, 0.95, room);
     // el metal vive de los reflejos: conserva los suyos cuando el cuarto se apaga
-    for (const m of kb.metals) m.envMapIntensity = lerp(0.4, 0.95, room);
+    for (const m of kb.metals) m.envMapIntensity = lerp(m.userData.night ?? 0.4, m.userData.day ?? 0.95, room);
     this.key.intensity = 2.5 * room + kb.dim * 1.35 * (1 - room);
     this.renderer.shadowMap.needsUpdate = this.key.intensity > 0.01; this.rim.intensity = lerp(0.22, 0.9, room);
     this.bloom.strength = lerp(0.42, 0.0, room) * clamp(s.glow, 0, 1); this.bloom.enabled = this.bloom.strength > 0.01;
     this.wash.forEach((p, i) => { kb.lights.zone(-8 + i * 8, i * 8, p.color); p.intensity = 5 * kb.wash * s.glow * (1 - room * 0.75) * (1 - clamp(s.explode * 2, 0, 1)); });
 
     // teclado
-    const feet = s.feet * 0.075;
-    kb.root.position.set(0, s.y + feet * 2.2, 0);
+    const feet = s.feet * 0.093;
+    kb.root.position.set(0, s.y + feet * 2.95, 0);
     kb.root.rotation.set(TILT + feet + degToRad(s.rx), degToRad(s.ry), degToRad(s.rz));
 
     // mesa

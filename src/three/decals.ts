@@ -9,12 +9,20 @@ function tex(w: number, h: number, aniso: number, flipY: boolean, draw: (g: Canv
   return t;
 }
 
-/** Rótulos del panel trasero, en chino como en la unidad real. */
-export const portsTexture = (aniso: number) => tex(1024, 230, aniso, true, (g) => {
-  g.fillStyle = '#1a1d22'; g.fillRect(0, 0, 1024, 230);
-  g.fillStyle = '#c9ced4'; g.textAlign = 'center'; g.font = `500 27px ${K}`;
-  g.fillText('USB接收器', 208, 52); g.fillText('Type-C接口', 862, 52);
-  g.font = `500 25px ${K}`; g.fillText('BT', 452, 52); g.fillText('有线', 541, 52); g.fillText('2.4G', 640, 52);
+/** Panel trasero: rótulos en chino como en la unidad real, grano del plástico y sombra dentro de los huecos. */
+export const portsTexture = (aniso: number) => tex(2048, 445, aniso, true, (g) => {
+  const k = 2048 / 69, F = 'Inter, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif';
+  g.fillStyle = '#222326'; g.fillRect(0, 0, 2048, 445);
+  let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 26000; i++) { g.fillStyle = r() > 0.5 ? 'rgba(255,255,255,.035)' : 'rgba(0,0,0,.09)'; g.fillRect(r() * 2048, r() * 445, 2 + r() * 2, 2 + r() * 2); }
+  // los cantos biselados atrapan la luz; dentro de cada hueco no llega
+  const hole = (x: number, y: number, w: number, h: number, c: number) => { g.beginPath(); g.roundRect((x - w / 2) * k, (y - h / 2) * k, w * k, h * k, c * k); g.fill(); };
+  g.strokeStyle = '#4a4c51'; g.lineWidth = 0.42 * k; g.beginPath(); g.roundRect(0.45 * k, 0.45 * k, 68.1 * k, 14.1 * k, 1.7 * k); g.stroke();
+  g.fillStyle = '#44464b'; hole(12.75, 8.45, 16.4, 8.7, 1.1); hole(35.15, 8.45, 15.1, 7.2, 3.6); hole(55.6, 8.45, 15, 9, 1.7);
+  g.fillStyle = '#0c0d0f'; hole(12.75, 8.45, 15.1, 7.4, 0.6); hole(35.15, 8.45, 13.8, 5.9, 2.9); hole(55.6, 8.45, 13.7, 7.7, 1.1);
+  g.fillStyle = '#e4e9f2'; g.textAlign = 'center';
+  const text = (label: string, x: number, y: number, w: number) => { g.font = `400 56px ${F}`; g.font = `400 ${(56 * w * k) / g.measureText(label).width}px ${F}`; g.fillText(label, x * k, y * k); };
+  text('USB接收器', 12.2, 3.45, 10.4); text('BT', 28.5, 3.3, 2.3); text('有线', 34.4, 3.45, 4.2); text('2.4G', 41.4, 3.3, 4.5); text('Type-C接口', 56.1, 3.2, 11.6);
 });
 
 /** Placa de la base. Sin número de serie: ese dato es de una unidad concreta. */

@@ -7,7 +7,8 @@ sobre la cara superior de la placa; +Y mira hacia la fila F y +Z hacia arriba
 (el exportador glTF lo convierte a Y arriba).
 """
 import bpy, bmesh, json, math, sys, os
-from mathutils import Vector, noise
+import numpy as np
+from mathutils import Vector, kdtree, noise
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = sys.argv[sys.argv.index("--") + 1]
@@ -133,6 +134,23 @@ def lathe(name, prof, seg=48, c=(0, 0, 0), angle=35):
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
     return smooth(link(name, me), angle)
 
+def flat(ob, angle=50):
+    """Normales por plano: las caras planas quedan planas aunque su canto sea redondo."""
+    me = ob.data; co = [v.co for v in me.vertices]; area, key, touch = {}, [], [[] for _ in co]
+    for f in me.polygons:
+        n = f.normal; k = (round(n.x, 2), round(n.y, 2), round(n.z, 2), round(n.dot(co[f.vertices[0]]), 3)); key.append(k); area[k] = area.get(k, 0) + f.area
+        for v in f.vertices: touch[v].append(f.index)
+    out, lim = [None] * len(me.loops), math.cos(math.radians(angle))
+    for f in me.polygons:
+        for li in f.loop_indices:
+            s = Vector()
+            for g in touch[me.loops[li].vertex_index]:
+                if me.polygons[g].normal.dot(f.normal) > lim: s += me.polygons[g].normal * area[key[g]] ** 2
+            out[li] = (s if s.length > 0 else f.normal).normalized()
+    for f in me.polygons: f.use_smooth = True
+    me.normals_split_custom_set(out)
+    return ob
+
 def boolean(ob, cutter, op="DIFFERENCE"):
     m = ob.modifiers.new("b", "BOOLEAN"); m.operation = op; m.object = cutter; m.solver = "EXACT"
     apply_mods(ob); bpy.data.objects.remove(cutter, do_unlink=True)
@@ -225,60 +243,166 @@ shapes = sorted({(k["row"], k["w"]) for k in LAYOUT["keys"] if k["id"] != "esc"}
 for row, w in shapes:
     keycap(f"cap_r{row}_{int(w * 100)}", w, row, convex=(w > 6))
 
-# --- Esc artesanal: malla de metal líquido sobre un núcleo translúcido
-core = keycap("esc_core", 1, 1)
-core.scale = (.86, .86, .93); core.location.z = CAP_Z * .07
-activate(core); bpy.ops.object.transform_apply(location=True, scale=True)
+# --- Esc artesanal: cáscara de metal con ventanas sobre un núcleo translúcido
+ESC_P = 5  # exponente de la superelipse: esquinas redondas de unos 3 mm
 
-def esc_metal():
-    """Filamentos de metal que abrazan la tecla; al fundirse forman la red."""
-    H = mm(11.2)
-    def on(face, u, v):
-        """Punto sobre la tecla. Caras S/E/N/W: u de -1 a 1, v de 0 a 1. T: cara superior."""
-        if face == "T": return Vector((u * .315, .035 + v * .315, CAP_Z + H - mm(.35) * (1 - max(abs(u), abs(v)) ** 2) + v * .315 * .12))
-        k = .452 + (.322 - .452) * v
-        x, y = {"S": (u * k, -k), "N": (-u * k, k), "E": (k, u * k), "W": (-k, -u * k)}[face]
-        # esquinas redondeadas
-        l = (abs(x / k) ** 6 + abs(y / k) ** 6) ** (1 / 6); x, y = x / l, y / l
-        return Vector((x, y + .035 * v, CAP_Z - mm(.2) + H * v + y * .12 * v))
-    def strand(pts, r, cyclic=False):
-        cu = bpy.data.curves.new("e", "CURVE"); cu.dimensions = "3D"; cu.bevel_depth = 1; cu.bevel_resolution = 3; cu.resolution_u = 8; cu.use_fill_caps = True
-        sp = cu.splines.new("BEZIER"); sp.bezier_points.add(len(pts) - 1); sp.use_cyclic_u = cyclic
-        for i, (bp, q) in enumerate(zip(sp.bezier_points, pts)):
-            bp.co = on(*q[:3]); bp.radius = q[3] if len(q) > 3 else r; bp.handle_left_type = bp.handle_right_type = "AUTO"
-        ob = bpy.data.objects.new("e", cu); bpy.context.scene.collection.objects.link(ob); return ob
-    R = .043
-    s = [
-        # óvalo de la cara superior
-        strand([("T", -.62, .30), ("T", -.12, .82), ("T", .48, .52), ("T", .46, -.12), ("T", -.06, -.42), ("T", -.58, -.18)], .046, True),
-        # borde de arriba, atrás y a los lados
-        strand([("T", -1, -.9, .04), ("T", -1.02, .1), ("T", -.9, .95, .05), ("T", 0, 1.02), ("T", .92, .92, .052), ("T", 1.02, .0), ("T", .95, -.95, .04)], .042),
-        strand([("T", -.58, -.1), ("T", -1, .1)], .045), strand([("T", .47, .5), ("T", .92, .92)], .05), strand([("T", -.12, .8), ("T", 0, 1.02)], .05),
-        # frente: dos brazos que se cruzan y abren una campana
-        strand([("T", -1, -.9), ("S", -.72, .84), ("S", -.24, .60, .052), ("S", -.34, .34), ("S", -.86, .08)], R),
-        strand([("T", .95, -.95), ("S", .70, .82), ("S", .16, .62, .052), ("S", .36, .34), ("S", .88, .07)], R),
-        strand([("S", -.24, .60), ("S", .16, .62)], .05), strand([("T", -.06, -.42), ("S", -.04, .96), ("S", -.04, .62)], .046),
-        # derecha: dos ojos y un brazo que cae hacia atrás
-        strand([("E", -.95, .88), ("E", -.62, .45), ("E", -.80, .06)], R), strand([("T", 1.0, -.2), ("E", -.16, .62), ("E", -.22, .30), ("E", -.05, .05)], .046),
-        strand([("E", -.62, .45), ("E", -.36, .22), ("E", -.22, .30)], .038), strand([("T", .92, .92), ("E", .62, .72), ("E", .24, .40), ("E", .62, .22), ("E", .98, .30)], R),
-        # atrás: una diagonal ancha
-        strand([("N", -.95, .92), ("N", -.45, .52, .05), ("N", .25, .34), ("N", .90, .08)], .046), strand([("T", -.3, 1.02), ("N", .55, .70), ("N", .25, .34)], R),
-        # izquierda: la ventana grande y la ola que sube por delante
-        strand([("W", -.95, .95), ("W", -.80, .50), ("W", -.90, .06)], R), strand([("T", -1.02, .1), ("W", .22, .62, .05), ("W", .34, .30), ("W", -.10, .16), ("W", -.60, .10)], .046),
-        strand([("W", .34, .30), ("W", .70, .16), ("W", .98, .42)], R),
-        # aro ondulado de la base
-        strand([("S", -.9, .06), ("S", -.3, .015), ("S", .35, .015), ("S", .92, .06), ("E", -.4, .02), ("E", .1, .05), ("E", .75, .02), ("N", -.9, .10), ("N", 0, .02), ("N", .85, .07),
-                ("W", -.8, .05), ("W", -.1, .10), ("W", .5, .02)], .036, True),
-    ]
-    bpy.ops.object.select_all(action="DESELECT")
-    for o in s: o.select_set(True)
-    bpy.context.view_layer.objects.active = s[0]
-    bpy.ops.object.convert(target="MESH")
-    ob = join("esc_metal", s)
-    for kind, kw in (("REMESH", dict(mode="VOXEL", voxel_size=.0115)), ("SMOOTH", dict(factor=.6, iterations=9)), ("DECIMATE", dict(ratio=.34))):
-        m = ob.modifiers.new("m", kind)
-        for k, v in kw.items(): setattr(m, k, v)
+def esc_surface(a, b):
+    """Cuerpo del Esc (mm) sobre un plano: |(a, b)| va de 0 en el centro de arriba a 1 en el borde y 2 abajo."""
+    s = np.maximum((np.abs(a) ** ESC_P + np.abs(b) ** ESC_P) ** (1 / ESC_P), 1e-6); dx, dy = a / s, b / s
+    C, v0, v1, e = np.array([5.75, 11.2]), np.array([5.75, 0.]), np.array([1.95, -9.9]), .18
+    k = np.clip((s - 1 + e) / (2 * e), 0, 1)[..., None]
+    arc = (C - e * v0) * (1 - k) ** 2 + 2 * C * k * (1 - k) + (C + e * v1) * k ** 2
+    S = (s - 1)[..., None]
+    rz = np.where(S < -e, C + S * v0, np.where(S > e, C + S * v1, arc)); r, z = rz[..., 0], rz[..., 1]
+    f = np.clip((z - 1.3) / 9.9, 0, 1)
+    y = dy * r + .75 * f
+    z = z + y * math.tan(math.radians(4)) * f * f - .25 * np.clip(1 - s * s, 0, 1)
+    return np.stack([dx * r, y, z], -1)
+
+def esc_net(face, u, v):
+    """Punto de una cara vista de frente (u de izquierda a derecha, v de abajo arriba) llevado al plano."""
+    s = max(abs(u), abs(v)) if face == "T" else 2 - v
+    a, b = {"T": (u, v), "S": (u * s, -s), "E": (s, u * s), "N": (-u * s, s), "W": (-s, -u * s)}[face]
+    n = (abs(a) ** ESC_P + abs(b) ** ESC_P) ** (1 / ESC_P) or 1
+    return a / n * s, b / n * s
+
+# Ventanas y borde de abajo, calcados de las fotos de la tecla real
+ESC_WINDOWS = [
+    # arriba: el óvalo grande y el ojo pequeño
+    [("T", -.60, .32), ("T", -.43, .70), ("T", -.06, .79), ("T", .34, .67), ("T", .66, .36), ("T", .72, 0), ("T", .64, -.36), ("T", .42, -.66), ("T", .10, -.78), ("T", -.20, -.64), ("T", -.42, -.32), ("T", -.57, .0)],
+    [("T", .62, -.78), ("T", .66, -.54), ("T", .80, -.38), ("T", .90, -.44), ("T", .88, -.68), ("T", .74, -.88)],
+    # delante: la medialuna baja de la cara superior y se abre en campana
+    [("T", -.70, -.06), ("T", -.755, -.36), ("T", -.68, -.80), ("S", -.44, .82), ("S", -.20, .68), ("S", .0, .575), ("S", -.10, .47), ("S", -.36, .33), ("S", -.50, .22), ("S", .05, .175),
+     ("S", .60, .22), ("S", .52, .36), ("S", .38, .50), ("S", .48, .66), ("S", .60, .84), ("S", .44, .87), ("S", .12, .83), ("S", -.14, .90), ("T", -.34, -.86), ("T", -.555, -.54), ("T", -.665, -.18)],
+    [("W", .95, .74), ("S", -.84, .75), ("S", -.60, .66), ("S", -.27, .56), ("S", -.52, .43), ("S", -.80, .29), ("W", .97, .33)],
+    # derecha: óvalo que abraza la esquina de delante, triángulo y la ranura que dobla la esquina de atrás
+    [("S", .66, .50), ("S", .72, .66), ("S", .88, .82), ("E", -.96, .88), ("E", -.66, .885), ("E", -.43, .82), ("E", -.38, .66), ("E", -.50, .50), ("E", -.74, .40), ("S", .97, .365), ("S", .76, .39)],
+    [("E", -.17, .72), ("E", -.10, .85), ("E", .20, .875), ("E", .50, .87), ("E", .57, .76), ("E", .52, .48), ("E", .42, .16), ("E", .33, .10), ("E", .22, .20), ("E", .02, .46)],
+    [("E", .84, .87), ("E", .98, .78), ("N", -.86, .58), ("N", -.86, .32), ("E", .98, .13), ("E", .80, .13), ("E", .71, .32), ("E", .73, .64)],
+    # atrás: triángulo y el óvalo que abraza la esquina
+    [("N", -.60, .74), ("N", -.52, .86), ("N", -.10, .87), ("N", .17, .86), ("N", .18, .74), ("N", -.02, .48), ("N", -.30, .19), ("N", -.44, .17), ("N", -.53, .36)],
+    [("N", .26, .56), ("N", .42, .74), ("N", .70, .85), ("N", .97, .87), ("W", -.82, .78), ("W", -.62, .56), ("W", -.46, .33), ("W", -.56, .27), ("W", -.76, .37), ("N", .98, .47), ("N", .62, .40), ("N", .36, .44)],
+    # izquierda: la ventana grande
+    [("W", -.44, .74), ("W", -.30, .86), ("W", .20, .865), ("W", .70, .855), ("W", .775, .74), ("W", .74, .40), ("W", .66, .185), ("W", .50, .185), ("W", .14, .35), ("W", -.24, .56)],
+]
+ESC_HEM = [("S", -.95, .02), ("S", -.5, .05), ("S", 0, .06), ("S", .5, .05), ("S", .95, .01), ("E", -.86, .03), ("E", -.62, .20), ("E", -.34, .285), ("E", -.08, .20), ("E", .14, .03), ("E", .5, .01), ("E", .92, .02),
+           ("N", -.8, .03), ("N", -.4, .03), ("N", .02, .03), ("N", .26, .20), ("N", .60, .29), ("N", .95, .32), ("W", -.82, .18), ("W", -.66, .04), ("W", -.46, .05), ("W", -.18, .21), ("W", .10, .20), ("W", .40, .08), ("W", .70, .01), ("W", .95, .01)]
+
+def esc_loop(pts, k=90):
+    """Curva cerrada y suave (Catmull-Rom) por los puntos dados."""
+    q = np.array([esc_net(*p) for p in pts]); t = np.linspace(0, 1, k, endpoint=False)[:, None]; out = []
+    for i in range(len(q)):
+        p0, p1, p2, p3 = q[i - 1], q[i], q[(i + 1) % len(q)], q[(i + 2) % len(q)]
+        out.append(.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t ** 2 + (3 * p1 - p0 - 3 * p2 + p3) * t ** 3))
+    return np.concatenate(out)
+
+def esc_core():
+    n = 80; th = np.arange(n) * 2 * math.pi / n; th = th + .19 * np.sin(4 * th)  # más puntos en las esquinas
+    def flange(r, z, p):
+        c, s = np.cos(th), np.sin(th); k = r / (np.abs(c) ** p + np.abs(s) ** p) ** (1 / p); return np.stack([c * k, s * k, np.full(n, z)], -1)
+    def body(s):
+        c, q = np.cos(th), np.sin(th); k = s / (np.abs(c) ** ESC_P + np.abs(q) ** ESC_P) ** (1 / ESC_P); return esc_surface(c * k, q * k)
+    outer = [flange(9.05, 0, 16), flange(9.05, .5, 16), flange(8.75, 1.0, 12), flange(8.2, 1.3, 8)] + [body(s) for s in (1.94, 1.75, 1.5, 1.27, 1.15, 1.06, .98, .9, .8, .66, .48, .28, .1)]
+    inner = [flange(7.7, 0, 16)] + [body(s) * [.84, .84, .82] for s in (1.6, 1.15, .8)]
+    bm = bmesh.new(); rings = [[bm.verts.new([mm(c) for c in p]) for p in ring] for ring in outer]; inn = [[bm.verts.new([mm(c) for c in p]) for p in ring] for ring in inner]
+    def bridge(a, b):
+        for i in range(n): bm.faces.new((a[i], a[(i + 1) % n], b[(i + 1) % n], b[i]))
+    for a, b in zip(rings, rings[1:]): bridge(a, b)
+    bm.faces.new(rings[-1]); bridge(inn[0], rings[0])
+    for a, b in zip(inn, inn[1:]): bridge(b, a)
+    bm.faces.new(inn[-1][::-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new("esc_core"); bm.to_mesh(me); bm.free()
+    for v in me.vertices: v.co.z += CAP_Z
+    return smooth(link("esc_core", me), 40)
+esc_core()
+
+def esc_metal(step=.034, thick=1.65, reach=.55, sink=.3, voxel=.265, soft=7):
+    """Infla la cáscara entre ventana y ventana: ancha y gorda donde hay sitio, fina donde se estrecha."""
+    loops = [esc_loop(w) for w in ESC_WINDOWS]; hem = esc_loop(ESC_HEM)
+    line = np.concatenate([*loops, hem]); line3 = esc_surface(line[:, 0], line[:, 1])
+    m = int(2.1 / step); g = np.arange(-m, m + 1) * step; A, B = np.meshgrid(g, g, indexing="ij"); ab = np.stack([A.ravel(), B.ravel()], -1)
+    def inside(poly, p):
+        x, y = p[:, 0], p[:, 1]; hit = np.zeros(len(p), bool)
+        for (x0, y0), (x1, y1) in zip(poly, np.roll(poly, -1, 0)):
+            c = (y0 > y) != (y1 > y); hit ^= c & (x < (x1 - x0) * (y - y0) / ((y1 - y0) or 1e-12) + x0)
+        return hit
+    metal = inside(hem, ab)
+    for w in loops: metal &= ~inside(w, ab)
+    P = esc_surface(ab[:, 0], ab[:, 1]); d = np.empty(len(P)); near = np.empty(len(P), int)
+    for i in range(0, len(P), 400):
+        q = ((P[i:i + 400, None].astype(np.float32) - line3[None].astype(np.float32)) ** 2).sum(-1); near[i:i + 400] = q.argmin(1); d[i:i + 400] = np.sqrt(q.min(1))
+    d = np.where(metal, d, -d); src = line[near]
+    n = 2 * m + 1; c = np.arange(n * n).reshape(n, n); v = np.stack([c[:-1, :-1], c[1:, :-1], c[1:, 1:], c[:-1, 1:]], -1).reshape(-1, 4)
+    tris = np.concatenate([v[:, [0, 1, 2]], v[:, [0, 2, 3]]]); tris = tris[(np.abs(d)[tris] < 9).all(1) & (d[tris].max(1) > -.4)].tolist()
+    pts, field, base = [tuple(p) for p in ab], list(d), [tuple(p) for p in src]
+    # Se corta la malla a lo largo de varias curvas paralelas al borde: la pared sube lisa, sin dientes
+    for level, tol in ((0., .07), (.07, .025), (.2, .05), (.42, .07)):
+        for i, f in enumerate(field):
+            if abs(f - level) < tol and f > (0 if level else -9) and f not in (0., .07, .2):
+                q, o = np.array(pts[i]), np.array(base[i]); pts[i] = tuple(o + (q - o) * (level / f if f else 0)); field[i] = level
+        cut, new = {}, []
+        def cross(i, j):
+            key = (min(i, j), max(i, j))
+            if key not in cut:
+                k = (level - field[i]) / (field[j] - field[i]); mix = lambda l: tuple(np.array(l[i]) + (np.array(l[j]) - np.array(l[i])) * k)
+                cut[key] = len(pts); pts.append(mix(pts)); base.append(mix(base)); field.append(level)
+            return cut[key]
+        for tri in tris:
+            f = [field[k] - level for k in tri]
+            if max(f) <= 0 or min(f) >= 0:
+                if level or max(f) > 0: new.append(tri)
+                continue
+            up, lo = [], []
+            for k in range(3):
+                i, j, fi, fj = tri[k], tri[(k + 1) % 3], f[k], f[(k + 1) % 3]
+                if fi >= 0: up.append(i)
+                if fi <= 0: lo.append(i)
+                if fi * fj < 0: x = cross(i, j); up.append(x); lo.append(x)
+            for poly in (up, lo) if level else (up,):
+                for k in range(1, len(poly) - 1): new.append([poly[0], poly[k], poly[k + 1]])
+        tris = new
+    tris = np.array(tris); used, tris = np.unique(tris, return_inverse=True); tris = tris.reshape(-1, 3)
+    ab, field = np.array(pts)[used], np.array(field)[used]; P = esc_surface(ab[:, 0], ab[:, 1]); N = len(P)
+    h = 1e-3; ex, ey = np.array([h, 0]), np.array([0, h]); S = lambda o: esc_surface(ab[:, 0] + o[0], ab[:, 1] + o[1])
+    nrm = np.cross(S(ex) - S(-ex), S(ey) - S(-ey)); nrm /= np.linalg.norm(nrm, axis=1, keepdims=True)
+    # membrana: laplaciano(u) = (u - 1) / alcance², con u = 0 en los bordes
+    I, J, Wt, M = [], [], [], np.zeros(N)
+    for k in range(3):
+        a, b, c = tris[:, k], tris[:, (k + 1) % 3], tris[:, (k + 2) % 3]; e1, e2 = P[a] - P[c], P[b] - P[c]
+        ar = np.maximum(np.linalg.norm(np.cross(e1, e2), axis=1), 1e-9); I.append(a); J.append(b); Wt.append(np.clip((e1 * e2).sum(1) / ar, .02, 20) / 2); np.add.at(M, c, ar / 6)
+    I, J, Wt = map(np.concatenate, (I, J, Wt)); M /= reach ** 2; free = field > 0
+    diag = M + np.bincount(I, Wt, N) + np.bincount(J, Wt, N)
+    def L(u): return (diag * u - np.bincount(I, Wt * u[J], N) - np.bincount(J, Wt * u[I], N)) * free
+    u = np.zeros(N); r = M * free; z = r / diag; p = z.copy(); rz = r @ z
+    for _ in range(900):
+        q = L(p); al = rz / (p @ q); u += al * p; r = r - al * q; z = r / diag; new = r @ z
+        if new < 1e-16: break
+        p = z + p * new / rz; rz = new
+    k = np.sqrt(np.clip(u, 0, 1)); Q = P + nrm * (-sink + (thick + sink) * k)[:, None]
+    # cuernos en las esquinas de arriba y la gota que asoma por detrás a la izquierda
+    s = (np.abs(ab) ** ESC_P).sum(1) ** (1 / ESC_P); dr = ab / np.maximum(s, 1e-6)[:, None]; diag2 = (2 * np.abs(dr[:, 0] * dr[:, 1]) / np.maximum((dr ** 2).sum(1), 1e-6)) ** 4
+    out = np.stack([dr[:, 0], dr[:, 1], np.zeros(N)], -1) / np.linalg.norm(dr, axis=1, keepdims=True).clip(1e-6)
+    for sx, sy, up, push, at, wide in ((-1, -1, .6, .15, 1.0, .34), (-1, 1, .4, .5, 1.04, .24), (1, -1, .4, .15, 1.0, .32), (1, 1, .3, .15, 1.0, .32), (-1, 1, .35, 1.3, 1.62, .15)):
+        w = diag2 * (dr[:, 0] * sx > 0) * (dr[:, 1] * sy > 0) * np.exp(-((s - at) / wide) ** 2) * k
+        Q += out * (w * push)[:, None]; Q[:, 2] += w * up
+    # Se cierra con una cara interior y se rehace con una malla pareja: así el alisado no deja ondas en los reflejos
+    e = np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]]); have = set(map(tuple, e.tolist())); rim = [(i, j) for i, j in e.tolist() if (j, i) not in have]
+    back = P - nrm * 1.1; faces = tris.tolist() + (tris[:, ::-1] + N).tolist() + [(j, i, i + N, j + N) for i, j in rim]
+    me = bpy.data.meshes.new("esc_metal"); me.from_pydata(np.concatenate([Q, back]).tolist(), [], faces); me.update(); ob = link("esc_metal", me)
+    for kind, kw in (("REMESH", dict(mode="VOXEL", voxel_size=voxel)), ("SMOOTH", dict(factor=.5, iterations=soft))):
+        o = ob.modifiers.new("m", kind)
+        for k, v in kw.items(): setattr(o, k, v)
         apply_mods(ob)
+    # lo que queda dentro del núcleo no se ve: fuera
+    tree = kdtree.KDTree(N)
+    for i, q in enumerate(P): tree.insert(q, i)
+    tree.balance(); bm = bmesh.new(); bm.from_mesh(ob.data); gone = []
+    for v in bm.verts:
+        q, i, _ = tree.find(v.co)
+        if (v.co - q).dot(Vector(nrm[i])) < -.45: gone.append(v)
+    bmesh.ops.delete(bm, geom=gone, context="VERTS"); bm.to_mesh(ob.data); bm.free()
+    for v in ob.data.vertices: v.co = (mm(v.co.x), mm(v.co.y), mm(v.co.z) + CAP_Z)
     return smooth(ob, 180)
 esc_metal()
 
@@ -395,9 +519,9 @@ walls = slab("walls", outer, [CAVITY], -mm(20), LEDGE_Z - mm(.5), mm(.9), 4)
 shear(walls, LEDGE_Z - mm(.5))
 
 # panel de puertos atrás, a la izquierda del teclado
-PORT_X, PORT_W, PORT_H = -mm(82), mm(69), mm(15.5)
+PORT_X, PORT_W, PORT_H = -mm(82), mm(69), mm(15)
 back_y = CASE_CY + CASE_D / 2
-PORT_Z = LEDGE_Z - mm(14.6)
+PORT_Z = LEDGE_Z - mm(16.2)
 def xz_slab(name, outline, holes, y0, y1, bevel):
     """Como slab(), pero mirando hacia atrás (+Y)."""
     ob = slab(name, outline, holes, y0, y1, bevel)
@@ -406,7 +530,7 @@ def xz_slab(name, outline, holes, y0, y1, bevel):
     ob.data.flip_normals()
     return smooth(ob)
 boolean(walls, xz_slab("cut", rrect(PORT_X, PORT_Z, PORT_W, PORT_H, mm(2), 6), [], back_y - mm(9), back_y + mm(3), 0))
-smooth(walls, 40)
+flat(smooth(walls, 40))
 
 FLOOR_IN = mm(2.6)
 def foot_well(sx): return rrect(sx * mm(118), CASE_CY + CASE_D / 2 - mm(29), mm(33), mm(35), mm(1.5), 4)
@@ -433,31 +557,42 @@ ledge = slab("ledge", rrect(0, CASE_CY, CASE_W - mm(.5), CASE_D - mm(.5), mm(7.8
 join("case_top", [frame, ledge])
 slab("lightbar", rrect(kx(1.5), ky(.5), mm(1.9), mm(16.7), mm(.9), 5), [], FRAME_Z - mm(2), FRAME_Z - mm(.25), mm(.15), 2)
 
-# puertos
-def port(cx, w, h, r): return rrect(PORT_X + cx, PORT_Z - mm(1.6), w, h, r, 6)
-recv, tog, usbc = (-mm(20.5) * -1, mm(15), mm(7.4)), (-mm(2.0), mm(13), mm(5.6)), (-mm(23.5), mm(13.4), mm(7.4))
-# visto desde atrás el orden es: receptor, interruptor, USB-C
-panel = xz_slab("ports_panel", rrect(PORT_X, PORT_Z, PORT_W - mm(.3), PORT_H - mm(.3), mm(1.9), 6),
-                [port(recv[0], recv[1], recv[2], mm(.8)), port(tog[0], tog[1], tog[2], mm(2.7)), port(usbc[0], usbc[1], usbc[2], mm(1.4))],
-                back_y - mm(8), back_y - mm(.7), mm(.25))
-back = xz_slab("pb", rrect(PORT_X, PORT_Z, PORT_W - mm(2), PORT_H - mm(2), mm(1), 3), [], back_y - mm(8.6), back_y - mm(7.6), 0)
-join("ports_panel", [panel, back])
-pz = PORT_Z - mm(1.6)
-usb = xz_slab("u", rrect(PORT_X + usbc[0], pz, mm(8.9), mm(3.2), mm(1.55), 8), [rrect(PORT_X + usbc[0], pz, mm(8.2), mm(2.5), mm(1.2), 8)], back_y - mm(7.6), back_y - mm(2.2), mm(.08))
-tongue = box("u", (PORT_X + usbc[0], back_y - mm(5.4), pz), (mm(6.6), mm(4), mm(.7)), mm(.1), 1)
-dongle = box("u", (PORT_X + recv[0], back_y - mm(4.6), pz), (mm(12), mm(6), mm(4.5)), mm(.3), 2)
-join("ports_metal", [usb, tongue, dongle])
-box("ports_toggle", (PORT_X + tog[0], back_y - mm(1.9), pz), (mm(5.6), mm(3.4), mm(4.2)), mm(.9), 4)
+# puertos, medidos sobre la foto: x desde la izquierda del panel visto desde atrás, y desde arriba
+def port(x, y, w, h, r, seg=8): return rrect(PORT_X + PORT_W / 2 - mm(x), PORT_Z + PORT_H / 2 - mm(y), mm(w), mm(h), mm(r), seg)
+def plate(name, outline, holes, y0, y1, bevel=.0): return flat(xz_slab(name, outline, holes, back_y + mm(y0), back_y + mm(y1), mm(bevel)))
+PIN = (12.75, 8.45, 12.3, 5.1)   # hueco del receptor
+PILL = (35.15, 8.45, 14.5, 6.6)  # ranura del interruptor
+BAY = (55.6, 8.45, 14.4, 8.4)    # hueco del USB-C
+CEN = (55.3, 8.35)
+panel = [plate("p", rrect(PORT_X, PORT_Z, PORT_W - mm(.44), PORT_H - mm(.44), mm(1.8), 8), [port(PIN[0], PIN[1], 15.8, 8.1, .8), port(*PILL, 3.28, 14), port(*BAY, 1.4)], -3.2, -.25, .42),
+         # escalón alrededor del receptor
+         plate("p", port(PIN[0], PIN[1], 16.4, 8.7, .8), [port(*PIN, .3)], -2.6, -1.55, .16)]
+join("ports_panel", panel)
+inner = [plate("i", rrect(PORT_X, PORT_Z, PORT_W + mm(2.4), PORT_H + mm(2.4), mm(2), 4), [port(PIN[0], PIN[1], 13, 5.8, .4), port(*CEN, 9.8, 4, 1.8)], -4.4, -3.25),  # tapa la ranura entre panel y carcasa
+         plate("i", port(PIN[0], PIN[1], 13.6, 6.4, .5), [port(*PIN, .3)], -15, -2.4), plate("i", port(PIN[0], PIN[1], 13.6, 6.4, .5), [], -15.6, -15),
+         plate("i", port(PILL[0], PILL[1], 15.4, 7.4, 3.6), [], -3.8, -3.1),
+         plate("i", port(BAY[0], BAY[1], 15.2, 9.2, 1.6), [port(*CEN, 9.3, 3.5, 1.7)], -2.9, -1.75),
+         plate("i", port(*CEN, 10.4, 4.6, 1.8), [], -8.8, -8.2), plate("i", port(*CEN, 6.7, .75, .1, 2), [], -8.4, -2.6, .08)]
+join("ports_inner", inner)
+flat(xz_slab("ports_metal", port(*CEN, 9.3, 3.5, 1.72, 12), [port(*CEN, 8.5, 2.7, 1.33, 12)], back_y - mm(8.3), back_y - mm(1.25), mm(.13)))
+# interruptor: dos lomos con un valle en medio, puesto en 2.4G
+tog = xz_slab("ports_toggle", port(37.0, 8.45, 9.3, 4.7, 2.33, 14), [], back_y - mm(3.4), back_y - mm(.55), mm(.55))
+bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, segments=48, radius1=mm(1.35), radius2=mm(1.35), depth=mm(9))
+me = bpy.data.meshes.new("valley"); bm.to_mesh(me); bm.free(); valley = link("valley", me); valley.location = (PORT_X + PORT_W / 2 - mm(37.0), back_y - mm(.35), PORT_Z + PORT_H / 2 - mm(8.45))
+boolean(tog, valley); flat(smooth(tog, 30))
 
-# patas plegables: el origen queda en la bisagra para poder abrirlas
-for s, n in ((-1, "foot_l"), (1, "foot_r")):
-    fy = CASE_CY + CASE_D / 2 - mm(14); fx = s * mm(118); L = mm(27)
-    body = slab("f", rrect(0, -L / 2, mm(30), L, mm(1.4), 4), [rrect(0, -L * .42, mm(20), L * .52, mm(1), 4)], -mm(1.1), mm(1.1), mm(.3), 2)
-    inner = slab("f", rrect(0, -L * .42, mm(18.4), L * .46, mm(1), 4), [], -mm(.7), mm(.7), mm(.25), 2)
-    tip = box("f", (0, -L + mm(1.6), -mm(.6)), (mm(27), mm(2.4), mm(2.4)), mm(.4), 2)
-    ob = join(n, [body, inner, tip])
+# patas plegables: una pequeña dentro de la grande; el origen queda en la bisagra para poder abrirlas
+for s, n in ((-1, "l"), (1, "r")):
+    fy = CASE_CY + CASE_D / 2 - mm(16); fx = s * mm(118); L = mm(25.8); T = mm(1.1)
+    def frame_u(w, y0, y1, side, tip): return round_poly([(-w / 2, y0), (w / 2, y0), (w / 2, y1), (w / 2 - side, y1), (w / 2 - side, y0 + tip), (-w / 2 + side, y0 + tip), (-w / 2 + side, y1), (-w / 2, y1)],
+                                                         [mm(.5), mm(.5), mm(.5), mm(.3), mm(1), mm(1), mm(.3), mm(.5)], 5)
+    big = slab("f", frame_u(mm(30.4), -L, mm(1.4), mm(2.9), mm(3.5)), [], -T, T, mm(.22), 2)
+    small = slab("f", frame_u(mm(23.6), -mm(17.6), -mm(1.6), mm(2.7), mm(3.5)), [], -T, T * .75, mm(.22), 2)
+    axle = box("f", (0, mm(.1), 0), (mm(25.5), mm(1.8), mm(1.8)), mm(.4), 2); arm = [box("f", (k * mm(10.45), -mm(2.6), 0), (mm(2.6), mm(3.4), mm(1.7)), mm(.25), 2) for k in (-1, 1)]
+    ob = join("foot_" + n, [flat(o) for o in (big, small, axle, *arm)])
+    pad = flat(slab("footpad_" + n, rrect(0, -L / 2 - mm(.6), mm(25), L - mm(5), mm(.8), 3), [], -mm(.2), mm(.7), mm(.05), 1))
     slope = math.atan((BACK_H - FRONT_H) / CASE_D)
-    ob.location = (fx, fy, bottom_plane(fy) + mm(.4)); ob.rotation_euler.x = -slope
+    for o in (ob, pad): o.location = (fx, fy, bottom_plane(fy) + mm(.4)); o.rotation_euler.x = -slope
 
 # gomas y placa de identificación
 def on_bottom(ob, off, th): return shear(ob, 0, off - th, th)
@@ -509,7 +644,8 @@ slab("foam_bottom", rrect(0, CASE_CY, IN_W - mm(2), IN_D - mm(2), mm(3), 6), [],
 # silicona con nervios
 sil = [slab("s", rrect(0, CASE_CY, IN_W - mm(2), IN_D - mm(2), mm(3), 6), [], -mm(11), -mm(9.7), mm(.35), 2)]
 for i in range(33): sil.append(box("s", (-IN_W / 2 + mm(8) + i * (IN_W - mm(16)) / 32, CASE_CY, -mm(9.6)), (mm(1.2), IN_D - mm(10), mm(1)), mm(.3), 1))
-join("silicone", sil)
+for o in (join("silicone", sil), bpy.data.objects["foam_bottom"]):
+    boolean(o, box("cut", (PORT_X, IN_D / 2, -mm(9)), (PORT_W + mm(5), mm(26), mm(8)), 0)); smooth(o)
 box("battery", (mm(28), CASE_CY + mm(33), -mm(14.6)), (mm(92), mm(38), mm(6)), mm(1.6), 3)
 
 

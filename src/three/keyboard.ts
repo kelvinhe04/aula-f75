@@ -15,6 +15,7 @@ const TRAVEL = mm(3.6);
 /** Inclinación real de la carcasa: 17 mm al frente, 30.5 mm atrás en 143.2 mm. */
 export const TILT = Math.atan((30.5 - 17) / 143.2);
 export const DESK_Y = -mm(21.3);
+const FEET = [['foot_l', -1], ['foot_r', 1], ['footpad_l', -1], ['footpad_r', 1]] as const;
 
 /**
  * Capas del despiece, de arriba hacia abajo. `at` es la altura final en unidades
@@ -34,7 +35,7 @@ export const LAYERS = [
   { id: 'poron2', parts: ['foam_bottom'], at: -1.45, from: 0.36, name: 'Poron', note: 'Segunda capa, bajo el PCB' },
   { id: 'silicone', parts: ['silicone'], at: -2.05, from: 0.33, name: 'Silicona', note: 'Quita el sonido hueco' },
   { id: 'battery', parts: ['battery'], at: -2.8, from: 0.3, name: 'Batería', note: '4000 mAh' },
-  { id: 'case', parts: ['case_bottom', 'ports_panel', 'ports_metal', 'ports_toggle', 'foot_l', 'foot_r', 'rubber', 'label'], at: -3.65, from: 0.27, name: 'Base', note: 'Cuña de 17 a 30 mm' },
+  { id: 'case', parts: ['case_bottom', 'ports_panel', 'ports_inner', 'ports_metal', 'ports_toggle', 'foot_l', 'foot_r', 'footpad_l', 'footpad_r', 'rubber', 'label'], at: -3.65, from: 0.27, name: 'Base', note: 'Cuña de 17 a 30 mm' },
 ] as const;
 
 const ease = (t: number) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
@@ -104,7 +105,7 @@ export class Keyboard {
       g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     };
     // rótulos: puertos (visto desde atrás), etiqueta de la base y serigrafía del PCB
-    const pw = mm(69), ph = mm(15.5), px = -mm(82), py = mm(4.8 - 14.6);
+    const pw = mm(69), ph = mm(15), px = -mm(82), py = mm(4.8 - 16.2);
     planar(geo.ports_panel, (x, y) => [(px + pw / 2 - x) / pw, (y - py + ph / 2) / ph]);
     planar(geo.label, (x, _y, z) => [(x + mm(42.5)) / mm(85), (z - mm(1) - mm(1) + mm(21.5)) / mm(43)]);
     planar(geo.pcb, (x, _y, z) => [x / 17 + 0.5, z / 7.6 + 0.5]);
@@ -124,17 +125,18 @@ export class Keyboard {
       pcb_chips: std({ color: 0x0c0d0f, roughness: 0.35 }), sockets: std({ color: 0x23262b, roughness: 0.5 }),
       foam_bottom: std({ color: 0x1d1e23, roughness: 0.98 }), silicone: std({ color: 0x70767c, roughness: 0.7 }),
       battery: std({ color: 0x2559c7, roughness: 0.38, metalness: 0.2 }),
-      ports_panel: std({ color: 0xffffff, map: portsTexture(this.quality.aniso), roughness: 0.35 }), ports_metal: std({ color: 0xa6abb1, metalness: 1, roughness: 0.32 }),
-      ports_toggle: std({ color: 0x24272c, roughness: 0.4 }), foot: std({ color: 0x1b1e23, roughness: 0.6 }), rubber: std({ color: 0x0d0e10, roughness: 0.95 }),
+      ports_panel: std({ color: 0xffffff, map: portsTexture(this.quality.aniso), roughness: 0.58 }), ports_metal: std({ color: 0xa09a8e, metalness: 1, roughness: 0.3 }),
+      ports_inner: std({ color: 0x060708, roughness: 0.5, envMapIntensity: 0.35 }),
+      ports_toggle: std({ color: 0x15171a, roughness: 0.34 }), foot: std({ color: 0x3b3e43, roughness: 0.42, metalness: 0.15 }), footpad: std({ color: 0x08090a, roughness: 0.9 }), rubber: std({ color: 0x0d0e10, roughness: 0.95 }),
       label: std({ color: 0xffffff, map: labelTexture(this.quality.aniso), roughness: 0.36, metalness: 0.75 }),
     };
     for (const layer of LAYERS) for (const id of layer.parts) {
-      const mesh = new THREE.Mesh(geo[id], mats[id.startsWith('foot_l') || id.startsWith('foot_r') ? 'foot' : id]);
+      const mesh = new THREE.Mesh(geo[id], mats[/^foot/.test(id) ? id.slice(0, -2) : id]);
       this.parts[id] = mesh; this.root.add(mesh);
     }
     // bisagra de las patas: el eje de giro va en el borde de atrás
-    const fz = -(-mm(1) + mm(143.2) / 2 - mm(14)), fy = mm(4.8) - (mm(17) + mm(13.5) * ((mm(143.2) - mm(14)) / mm(143.2))) + mm(0.4);
-    for (const [id, s] of [['foot_l', -1], ['foot_r', 1]] as const) {
+    const fz = -(-mm(1) + mm(143.2) / 2 - mm(16)), fy = mm(4.8) - (mm(17) + mm(13.5) * ((mm(143.2) - mm(16)) / mm(143.2))) + mm(0.4);
+    for (const [id, s] of FEET) {
       const pivot = new THREE.Vector3(s * mm(118), fy, fz);
       this.parts[id].geometry.translate(-pivot.x, -pivot.y, -pivot.z); this.parts[id].userData.pivot = pivot; this.parts[id].position.copy(pivot);
     }
@@ -156,6 +158,9 @@ export class Keyboard {
 
     // keycaps: una malla instanciada por forma (fila y ancho), con dos ranuras de geometría
     const mat = capMaterial(this.cap, this.quality.transmissive);
+    // el núcleo del Esc es blanco lechoso: reparte la luz de su LED en vez de dejar ver el switch
+    const milk = instancedLed(new THREE.MeshPhysicalMaterial({ color: 0xccd4d0, roughness: 0.55, transmission: this.quality.transmissive ? 0.5 : 0, thickness: 0.5, ior: 1.4 }),
+      'vec3 dv = vLoc - vec3(0., .42, .3); float near = exp(-dot(dv, dv) * 7.); led *= min(1., uGlow); totalEmissiveRadiance += led * (.3 + near * 1.5) + vec3(dot(led, vec3(.33))) * near * near * .7;');
     const groups = new Map<string, number[]>();
     for (const k of KEYS) { const id = k.id === 'esc' ? 'esc' : `${k.row}_${k.w}`; groups.set(id, [...(groups.get(id) ?? []), k.i]); }
     groups.set('esc_core', [BY_ID.get('esc')!]);
@@ -165,7 +170,7 @@ export class Keyboard {
         const v = capShape(w, row, 'oem').pos.length; g = new THREE.BufferGeometry(); g.setIndex(CAP_INDEX);
         for (const name of ['position', 'normal', 'aPosB', 'aNrmB']) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(v), 3));
       } else { g = geo.esc_core; g.setAttribute('aPosB', g.attributes.position); g.setAttribute('aNrmB', g.attributes.normal); }
-      const mesh = new THREE.InstancedMesh(g, mat, n);
+      const mesh = new THREE.InstancedMesh(g, made ? mat : milk, n);
       for (const [name, size] of [['aLed', 3], ['aKey', 3], ['aTopC', 3], ['aSideC', 3], ['aSet', 1]] as const)
         g.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(n * size), size).setUsage(THREE.DynamicDrawUsage));
       keys.forEach((k, j) => g.attributes.aKey.setXYZ(j, KEYS[k].cx, KEYS[k].cz, KEYS[k].w));
@@ -173,9 +178,10 @@ export class Keyboard {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.capMeshes.push({ mesh, keys, w, row, made }); this.pickables.push(mesh); this.root.add(mesh);
     }
-    this.parts.esc_metal = new THREE.Mesh(geo.esc_metal, fieldLit(std({ color: 0xdfe5ea, metalness: 1, roughness: 0.13 }), 'totalEmissiveRadiance += field * .10 * (1. - abs(vNrm.y)) * uAttach;'));
+    this.parts.esc_metal = new THREE.Mesh(geo.esc_metal, fieldLit(std({ color: 0xf1f0ec, metalness: 1, roughness: 0.27 }), 'totalEmissiveRadiance += field * .10 * (1. - abs(vNrm.y)) * uAttach;'));
     this.root.add(this.parts.esc_metal);
 
+    Object.assign((this.parts.esc_metal.material as THREE.Material).userData, { night: 0.32, day: 1.4 });
     this.metals.push(this.parts.esc_metal.material as THREE.MeshStandardMaterial, mats.knob as THREE.MeshStandardMaterial, mats.knob_cap as THREE.MeshStandardMaterial);
 
     // switch protagonista
@@ -267,7 +273,11 @@ export class Keyboard {
     for (const l of LAYERS) { const y = l.at * this.stretch * layerEase(s.explode, l.from); for (const id of l.parts) this.parts[id].position.y = (this.parts[id].userData.pivot?.y ?? 0) + y; }
     const knobLift = 0.75 * layerEase(s.explode, 0.3);
     this.parts.knob.position.y += knobLift; this.parts.knob_cap.position.y += knobLift * 1.25;
-    this.parts.foot_l.rotation.x = this.parts.foot_r.rotation.x = s.feet * 1.95;
+    // al abrirse, la pata se hunde en su hueco lo justo para que la punta apoye en la mesa
+    const turn = s.feet * 1.95, { y: py, z: pz } = this.parts.foot_l.userData.pivot, tip = [mm(3.5), mm(25.6)], phi = this.root.rotation.x;
+    const ty = py + tip[0] * Math.cos(turn) - tip[1] * Math.sin(turn), tz = pz + tip[0] * Math.sin(turn) + tip[1] * Math.cos(turn);
+    const sink = s.feet > 0 ? Math.max(0, DESK_Y - this.root.position.y - ty * Math.cos(phi) + tz * Math.sin(phi)) / Math.cos(phi) : 0;
+    for (const [id] of FEET) { this.parts[id].rotation.x = turn; this.parts[id].position.y += sink; }
     const bar = this.parts.lightbar.material as THREE.MeshStandardMaterial; bar.emissive.copy(this.lights.bar); bar.emissiveIntensity = 1.5 * s.glow * boot;
 
     if (this.swap) { this.swap.t += dt; if (this.swap.t > 1.8) this.finishSwap(); }
