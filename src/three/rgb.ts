@@ -31,6 +31,8 @@ interface Look { palette: THREE.Color[]; effect: Effect }
 interface Pulse { x: number; z: number; t: number }
 
 const FIELD_W = 64, FIELD_H = 32;
+/** Brillo máximo de una tecla recién tocada; 1 es un LED encendido a pleno. */
+const HIT_PEAK = 1.75;
 /** Zona que cubre el campo de luz alrededor del teclado, en unidades de tecla. */
 export const FIELD_SIZE = new THREE.Vector2(19, 9.5);
 
@@ -99,14 +101,14 @@ export class Lights {
         sample(this.to, k.cx, k.cz, clock, c1);
         if (m < 1) { sample(this.from, k.cx, k.cz, clock, c2); c1.lerp(c2, 1 - m); }
       }
-      let gain = 1;
+      // cada golpe acerca la tecla a su brillo máximo, sin pasarse: escribir rápido no suma luz sin fin
+      let hit = 0;
       for (const p of this.pulses) {
         const age = t - p.t, d = Math.hypot(k.cx - p.x, k.cz - p.z);
-        const ring = Math.exp(-(((d - age * 11) / 0.9) ** 2)) * Math.exp(-age * 2.4);
-        const core = Math.exp(-d * d * 1.5) * Math.exp(-age * 4);
-        const a = ring * 1.5 + core * 2.2;
-        gain += a; c1.r += a * 0.12; c1.g += a * 0.12; c1.b += a * 0.12;
+        hit += Math.exp(-(((d - age * 11) / 0.9) ** 2)) * Math.exp(-age * 2.4) * 0.5 + Math.exp(-d * d * 1.5) * Math.exp(-age * 4) * 1.4;
       }
+      // solo se escala el color, no se le agrega blanco
+      const v = Math.max(c1.r, c1.g, c1.b); let gain = v > 0 ? 1 + (Math.max(v, HIT_PEAK) / v - 1) * (1 - Math.exp(-hit)) : 1;
       // encendido: la luz entra desde la izquierda
       const e = THREE.MathUtils.smoothstep(boot * (COLS + 8) - (k.cx + COLS / 2) - Math.abs(k.cz) * 0.5, 0, 5);
       const flash = 1 + 1.4 * e * (1 - e) * 4;
